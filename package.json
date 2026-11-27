@@ -42,7 +42,9 @@
     "test:tenders": "node scripts/test-city-tenders.mjs",
     "data:sheets": "node scripts/import-sheets.mjs",
     "data:sheets:seed": "node --env-file=.env scripts/seed-sheets.mjs",
-    "test:sheets": "node scripts/test-sheets-data.mjs"
+    "test:sheets": "node scripts/test-sheets-data.mjs",
+    "start:game": "node scripts/start-game.mjs",
+    "access": "node --env-file=.env scripts/print-access.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
