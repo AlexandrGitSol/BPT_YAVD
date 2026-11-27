@@ -13,6 +13,13 @@
 
 ## Быстрый старт
 
+Самый простой путь — **`start-game.bat`** (двойной клик): поднимет базу, приложение и
+туннель, создаст сессию, если её нет, и напечатает ссылку и коды всех ролей.
+
+Остановить: **`stop-game.bat`**. Только коды (без запуска): **`admin-code.bat`**.
+
+Вручную:
+
 ```bash
 npm install
 copy .env.example .env      # затем заполнить SESSION_SECRET и PLAYER_JOIN_CODE_PEPPER
@@ -43,10 +50,15 @@ npm run dev                 # api + web + proxy
 ```bash
 npm run codes            # все коды активной сессии
 npm run codes:admin      # только код админа
+npm run access           # ссылка + коды всех ролей
+npm run start:game       # запуск без bat-файла
+npm run stop:game        # остановка без bat-файла
 npm run data:import      # перечитать тендеры из Google Docs
-npm run data:seed        # залить справочники из scripts/data
+npm run data:sheets      # перечитать профессии/достижения/здания из таблицы
+npm run data:sheets:seed # залить справочники в БД
 npm run test:platform    # интеграционный тест всех модулей платформы
 npm run test:tenders     # интеграционный тест городских тендеров
+npm run test:sheets      # проверка данных из таблицы
 npm run public           # публичный доступ через Cloudflare-туннель
 npm run db:reset-sessions
 ```

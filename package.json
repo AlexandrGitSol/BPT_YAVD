@@ -44,7 +44,8 @@
     "data:sheets:seed": "node --env-file=.env scripts/seed-sheets.mjs",
     "test:sheets": "node scripts/test-sheets-data.mjs",
     "start:game": "node scripts/start-game.mjs",
-    "access": "node --env-file=.env scripts/print-access.mjs"
+    "access": "node --env-file=.env scripts/print-access.mjs",
+    "stop:game": "node scripts/stop-game.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

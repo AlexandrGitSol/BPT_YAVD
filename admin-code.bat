@@ -4,10 +4,6 @@ setlocal
 
 cd /d "%~dp0"
 
-echo ==========================================
-echo   ADMIN CODE / KOD ADMINA
-echo ==========================================
-
 where node >nul 2>nul
 if errorlevel 1 (
   echo.
@@ -38,14 +34,13 @@ if not exist "node_modules\@prisma\client" (
   exit /b 1
 )
 
-node --env-file=.env scripts/show-codes.mjs admin
+node --env-file=.env scripts/print-access.mjs
 if errorlevel 1 (
   echo.
-  echo [ERROR] Failed to read the admin code.
+  echo [ERROR] Failed to read access codes.
   echo Check that PostgreSQL is running and reachable via DATABASE_URL.
   echo.
 )
 
-echo ==========================================
 pause
 endlocal
