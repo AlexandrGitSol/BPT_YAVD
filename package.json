@@ -35,7 +35,8 @@
     "prisma:validate": "prisma validate",
     "codes": "node --env-file=.env scripts/show-codes.mjs",
     "test:platform": "node scripts/test-platform.mjs",
-    "db:reset-sessions": "node --env-file=.env scripts/reset-sessions.mjs"
+    "db:reset-sessions": "node --env-file=.env scripts/reset-sessions.mjs",
+    "codes:admin": "node --env-file=.env scripts/show-codes.mjs admin"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
