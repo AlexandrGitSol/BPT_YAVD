@@ -7,7 +7,7 @@ import {
   Activity, ArrowRight, ArrowUpRight, BadgeCheck, Building2, Check,
   CheckCircle2, ChevronRight, CircleAlert, Clock3, Copy, Flag, KeyRound,
   LayoutDashboard, LockKeyhole, LogOut, MonitorPlay, Pause, Play, Settings2,
-  ShieldCheck, Timer, Trophy, UserRoundX, UsersRound, Wallet, type LucideIcon,
+  ShieldCheck, Sparkles, Timer, Trophy, UserRoundX, UsersRound, Wallet, type LucideIcon,
 } from "lucide-react";
 import { LobbyBrand } from "./lobby-brand";
 import { api, clearAccess, getAccess, useLobby, useMatchClock, type LobbySnapshot } from "../../lib/lobby-client";
@@ -24,7 +24,6 @@ const nav: { key: OrganizerSection; title: string; icon: LucideIcon; href: strin
   { key: "stations", title: "Структуры", icon: Building2, href: "/admin/lobby/stations" },
   { key: "access", title: "Доступы", icon: KeyRound, href: "/admin/lobby/access" },
 ];
-
 const stationNames: Record<string, string> = {
   BANK: "Банк", CONSTRUCTION: "Строительство", ATM: "Банкомат", PATENT_OFFICE: "Наука",
   MEDICINE: "Медицина", ENTERPRISES: "Предприятия", MAYOR: "Мэр города",
@@ -89,7 +88,7 @@ function Overview({ snapshot, clock, busy, change, onNewSession }: { snapshot: L
     <div className="organizer-metrics"><PanelCard><div className="organizer-metric-icon blue"><UsersRound size={22} /></div><span>Команды и игроки</span><strong>{snapshot.teams.length} <small>команды</small> · {players} <small>игроков</small></strong><Link href="/admin/lobby/teams">Состав <ArrowUpRight size={16} /></Link></PanelCard><PanelCard><div className="organizer-metric-icon green"><BadgeCheck size={22} /></div><span>Структуры готовы</span><strong>{ready} <small>из</small> {required.length}</strong><Link href="/admin/lobby/stations">Подключения <ArrowUpRight size={16} /></Link></PanelCard><PanelCard><div className="organizer-metric-icon violet"><Clock3 size={22} /></div><span>Продолжительность</span><strong>{snapshot.totalQuarters} <small>циклов</small></strong><Link href="/admin/lobby/settings">Параметры <ArrowUpRight size={16} /></Link></PanelCard></div>
     <CurrentEvent events={snapshot.gameEvents ?? []} />
     {snapshot.status === "FINISHED" ? <PanelCard><div className="organizer-card-title"><Trophy size={21} /><h2>Результаты</h2></div><div className="organizer-results">{snapshot.results?.map((team) => <div key={team.teamId}><span className={team.isWinner ? "winner" : ""}>{team.isWinner ? <Trophy size={18} /> : <span>{team.rank}</span>}</span><strong>{team.name}</strong><b>{nf.format(team.score)} очков</b></div>)}</div><button className="organizer-button secondary" onClick={onNewSession}><LogOut size={18} />Выйти и создать новую сессию</button></PanelCard> : <PanelCard className="organizer-next"><div className="organizer-next-copy"><div className="organizer-card-title">{snapshot.status === "WAITING" ? <CheckCircle2 size={22} /> : <Clock3 size={22} />}<h2>{snapshot.status === "WAITING" ? "Запуск матча" : "Управление матчем"}</h2></div><p>{snapshot.status === "WAITING" ? blocker : snapshot.status === "PAUSED" ? "Продолжите матч, когда будете готовы." : "Поставьте матч на паузу или завершите его после игровых действий."}</p></div>{snapshot.status === "WAITING" ? <button className="organizer-button primary" disabled={busy} onClick={() => void change("/admin/start")}><Play size={18} fill="currentColor" />Начать матч</button> : <div className="organizer-match-actions"><button className="organizer-button primary" disabled={busy} onClick={() => void change(snapshot.status === "PAUSED" ? "/admin/resume" : "/admin/pause")}>{snapshot.status === "PAUSED" ? <Play size={18} /> : <Pause size={18} />}{snapshot.status === "PAUSED" ? "Продолжить" : "Пауза"}</button><button className="organizer-button danger" disabled={busy} onClick={() => { if (window.confirm("Завершить текущую сессию?")) void change("/admin/finish"); }}><Flag size={18} />Завершить матч</button></div>}</PanelCard>}
-    <div className="organizer-shortcuts"><Link href="/admin/lobby/access"><KeyRound size={19} />Коды доступа<ChevronRight size={17} /></Link><Link href="/admin/projector"><MonitorPlay size={19} />Управление проектором<ChevronRight size={17} /></Link></div>
+    <div className="organizer-shortcuts"><Link href="/admin/lobby/access"><KeyRound size={19} />Коды доступа<ChevronRight size={17} /></Link><Link href="/platform"><Sparkles size={19} />Платформа (банк, карьера, медиа)<ChevronRight size={17} /></Link><Link href="/admin/projector"><MonitorPlay size={19} />Управление проектором<ChevronRight size={17} /></Link></div>
   </>;
 }
 

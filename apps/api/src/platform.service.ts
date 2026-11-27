@@ -1,0 +1,872 @@
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Prisma, PrismaClient, ServiceRole } from "@prisma/client";
+import { investmentReturn, isValidServiceCode, loanTotalDue, normalizeDecision } from "./platform-math.js";
+
+const uuid = /^[0-9a-f-]{36}$/i;
+
+export type PlatformActor =
+  | { role: "ORGANIZER"; sessionId: string; id: string }
+  | { role: "SERVICE"; sessionId: string; id: string; serviceRole: ServiceRole }
+  | { role: "PLAYER"; sessionId: string; id: string; teamId: string | null };
+
+type Json = Record<string, unknown>;
+
+@Injectable()
+export class PlatformService {
+  readonly db = new PrismaClient();
+
+  private readonly encryptionKey = createHash("sha256").update(this.env("SESSION_SECRET")).digest();
+  private readonly codePepper = this.env("PLAYER_JOIN_CODE_PEPPER");
+
+  private env(name: string) {
+    const value = process.env[name];
+    if (!value) throw new Error(`${name} must be configured`);
+    return value;
+  }
+
+  private tokenHash(value: string) {
+    return createHash("sha256").update(value).digest("hex");
+  }
+
+  codeHash(value: string) {
+    return createHmac("sha256", this.codePepper).update(value).digest("hex");
+  }
+
+  private token() {
+    return randomBytes(32).toString("base64url");
+  }
+
+  private alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+  serviceCode(length = 6) {
+    return Array.from({ length }, () => this.alphabet[Math.floor(Math.random() * this.alphabet.length)]).join("");
+  }
+
+  // ---------- auth ----------
+
+  async loginService(codeInput: unknown) {
+    if (typeof codeInput !== "string") throw new BadRequestException("Введите код службы");
+    if (!isValidServiceCode(codeInput)) throw new UnauthorizedException("Неверный код службы");
+    const code = codeInput.trim().toUpperCase();
+    const credential = await this.db.joinCredential.findFirst({
+      where: { purpose: "SERVICE_LOGIN", secretHash: this.codeHash(code), revokedAt: null, session: { status: { in: ["WAITING", "ACTIVE", "PAUSED"] } } },
+    });
+    if (!credential?.serviceRole) throw new UnauthorizedException("Неверный код службы");
+    const token = this.token();
+    await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM game_sessions WHERE id = ${credential.sessionId}::uuid FOR UPDATE`;
+      const used = await tx.joinCredential.updateMany({ where: { id: credential.id, usedCount: 0, revokedAt: null }, data: { usedCount: 1 } });
+      if (!used.count) throw new ConflictException("Код уже использован. Попросите организатора перевыпустить его");
+      await tx.serviceSession.upsert({
+        where: { gameSessionId_serviceRole: { gameSessionId: credential.sessionId, serviceRole: credential.serviceRole! } },
+        create: { gameSessionId: credential.sessionId, serviceRole: credential.serviceRole!, credentialId: credential.id, sessionTokenHash: this.tokenHash(token) },
+        update: { credentialId: credential.id, sessionTokenHash: this.tokenHash(token), joinedAt: new Date(), revokedAt: null },
+      });
+    });
+    return { token, sessionId: credential.sessionId, role: "SERVICE", serviceRole: credential.serviceRole };
+  }
+
+  async actor(token: string): Promise<PlatformActor> {
+    if (!token || token.length < 32) throw new UnauthorizedException("Токен отсутствует");
+    const hash = this.tokenHash(token);
+    const [organizer, organizerSession, service, player] = await Promise.all([
+      this.db.gameSession.findUnique({ where: { organizerTokenHash: hash }, select: { id: true } }),
+      this.db.organizerSession.findUnique({ where: { sessionTokenHash: hash }, select: { gameSessionId: true, revokedAt: true } }),
+      this.db.serviceSession.findUnique({ where: { sessionTokenHash: hash }, select: { gameSessionId: true, id: true, serviceRole: true, revokedAt: true } }),
+      this.db.participant.findUnique({ where: { sessionTokenHash: hash }, select: { sessionId: true, id: true, teamId: true } }),
+    ]);
+    if (organizer) return { role: "ORGANIZER", sessionId: organizer.id, id: organizer.id };
+    if (organizerSession && !organizerSession.revokedAt) return { role: "ORGANIZER", sessionId: organizerSession.gameSessionId, id: "organizer" };
+    if (service && !service.revokedAt) return { role: "SERVICE", sessionId: service.gameSessionId, id: service.id, serviceRole: service.serviceRole };
+    if (player) return { role: "PLAYER", sessionId: player.sessionId, id: player.id, teamId: player.teamId };
+    throw new UnauthorizedException("Сессия устройства не найдена");
+  }
+
+  private async require(token: string, roles: PlatformActor["role"][], serviceRoles?: ServiceRole[]) {
+    const actor = await this.actor(token);
+    if (!roles.includes(actor.role)) throw new ForbiddenException("Недостаточно прав");
+    if (actor.role === "SERVICE" && serviceRoles && !serviceRoles.includes(actor.serviceRole)) throw new ForbiddenException("Недостаточно прав для этой службы");
+    return actor;
+  }
+
+  private async team(actor: PlatformActor, teamId?: string) {
+    const id = teamId ?? (actor.role === "PLAYER" ? actor.teamId : null);
+    if (!id) throw new BadRequestException("Не указана команда");
+    const team = await this.db.team.findFirst({ where: { id, sessionId: actor.sessionId } });
+    if (!team) throw new NotFoundException("Команда не найдена");
+    return team;
+  }
+
+  // ---------- money ----------
+
+  private async move(tx: Prisma.TransactionClient, sessionId: string, teamId: string, amount: number, type: string, key: string, actorId?: string) {
+    if (!amount) return;
+    const existing = await tx.ledgerEntry.findUnique({ where: { sessionId_operationType_idempotencyKey: { sessionId, operationType: type, idempotencyKey: key } } });
+    if (existing) return;
+    const team = await tx.team.findUniqueOrThrow({ where: { id: teamId } });
+    const balanceAfter = team.electronicBalance + amount;
+    if (!Number.isSafeInteger(balanceAfter) || balanceAfter < 0 || balanceAfter > 2_147_483_647) throw new ConflictException("Операция выходит за допустимый диапазон баланса");
+    await tx.team.update({ where: { id: teamId }, data: { electronicBalance: balanceAfter } });
+    await tx.ledgerEntry.create({ data: { sessionId, teamId, operationType: type, amountSigned: amount, balanceAfter, idempotencyKey: key, actorId } });
+  }
+
+  private session(actor: PlatformActor) {
+    return this.db.gameSession.findUniqueOrThrow({ where: { id: actor.sessionId } });
+  }
+
+  private async ensureOpen(actor: PlatformActor) {
+    const session = await this.session(actor);
+    if (session.status === "FINISHED") throw new ConflictException("Сессия завершена");
+    return session;
+  }
+
+  private id(value: unknown, label = "идентификатор") {
+    if (typeof value !== "string" || !uuid.test(value)) throw new BadRequestException(`Некорректный ${label}`);
+    return value;
+  }
+
+  private money(value: unknown, label = "сумма", { min = 1, max = 1_000_000_000 } = {}) {
+    if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) throw new BadRequestException(`Некорректная ${label}`);
+    return value as number;
+  }
+
+  private text(value: unknown, label = "текст", max = 200) {
+    if (typeof value !== "string") throw new BadRequestException(`Введите ${label}`);
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > max) throw new BadRequestException(`Введите ${label}`);
+    return trimmed;
+  }
+
+  private optionalText(value: unknown, max = 500) {
+    if (value === undefined || value === null) return "";
+    if (typeof value !== "string") throw new BadRequestException("Некорректный текст");
+    return value.trim().slice(0, max);
+  }
+
+  private async notify(sessionId: string, title: string, body: string, teamId?: string | null, audience = "ALL") {
+    await this.db.notification.create({ data: { sessionId, title, body, teamId: teamId ?? null, audience } });
+  }
+
+  private async publish(sessionId: string) {
+    const io = (globalThis as { __skylineIo?: { sockets: { sockets: Map<string, { data: { actor?: { sessionId?: string }; token?: string }; emit: (event: string, payload: unknown) => void }> } } }).__skylineIo;
+    if (!io) return;
+    await this.db.gameSession.update({ where: { id: sessionId }, data: { eventSequence: { increment: 1 } } });
+    const lobby = (globalThis as { __skylineLobby?: { snapshot: (token: string) => Promise<unknown> } }).__skylineLobby;
+    for (const socket of io.sockets.sockets.values()) {
+      if (socket.data.actor?.sessionId !== sessionId) continue;
+      try {
+        if (lobby && socket.data.token) socket.emit("lobby:snapshot", await lobby.snapshot(socket.data.token));
+      } catch { /* keep other sockets alive */ }
+    }
+  }
+
+  // ================= ФАЗА 1: БАНК =================
+
+  async bankOverview(token: string) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["BANK_ADMIN", "SUPERADMIN"]);
+    const [applications, loans, transfers, prices] = await Promise.all([
+      this.db.bankLoanApplication.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 100 }),
+      this.db.loan.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 100 }),
+      this.db.moneyTransfer.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 100 }),
+      this.db.serviceSetting.findUnique({ where: { sessionId_key: { sessionId: actor.sessionId, key: "bank" } } }),
+    ]);
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true, electronicBalance: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team]));
+    return {
+      applications: applications.map((item) => ({ ...item, teamName: byTeam.get(item.teamId)?.name ?? "—", createdAt: item.createdAt.toISOString(), decidedAt: item.decidedAt?.toISOString() ?? null })),
+      loans: loans.map((item) => ({ ...item, teamName: byTeam.get(item.teamId)?.name ?? "—", createdAt: item.createdAt.toISOString() })),
+      transfers: transfers.map((item) => ({ ...item, fromName: byTeam.get(item.fromTeamId)?.name ?? "—", toName: byTeam.get(item.toTeamId)?.name ?? "—", createdAt: item.createdAt.toISOString(), reversedAt: item.reversedAt?.toISOString() ?? null })),
+      settings: (prices?.value as Json | undefined) ?? { rateBasisPoints: 1000, terms: [1, 2, 3, 4, 5] },
+      teams,
+    };
+  }
+
+  async bankApply(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    await this.ensureOpen(actor);
+    const team = await this.team(actor);
+    const principal = this.money(input.principal, "сумма кредита", { min: 1000, max: 10_000_000 });
+    const quarters = this.money(input.quarters, "срок", { min: 1, max: 20 });
+    const purpose = this.optionalText(input.purpose, 300);
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const existing = await this.db.bankLoanApplication.findUnique({ where: { sessionId_idempotencyKey: { sessionId: actor.sessionId, idempotencyKey: key } } });
+    if (existing) return { id: existing.id, status: existing.status };
+    const pending = await this.db.bankLoanApplication.count({ where: { sessionId: actor.sessionId, teamId: team.id, status: "PENDING" } });
+    if (pending >= 3) throw new ConflictException("У команды уже есть 3 заявки на рассмотрении");
+    const settings = await this.db.serviceSetting.findUnique({ where: { sessionId_key: { sessionId: actor.sessionId, key: "bank" } } });
+    const rateBasisPoints = Number((settings?.value as Json | undefined)?.rateBasisPoints ?? 1000);
+    const application = await this.db.bankLoanApplication.create({ data: { sessionId: actor.sessionId, teamId: team.id, principal, quarters, rateBasisPoints, purpose, idempotencyKey: key } });
+    await this.notify(actor.sessionId, "Новая заявка на кредит", `${team.name}: ${principal} ₽ на ${quarters} цикл(ов)`, null, "BANK");
+    await this.publish(actor.sessionId);
+    return { id: application.id, status: application.status };
+  }
+
+  async bankDecide(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["BANK_ADMIN", "SUPERADMIN"]);
+    const applicationId = this.id(id, "идентификатор заявки");
+    const decision = normalizeDecision(input.decision, ["APPROVE", "REJECT"]);
+    const note = this.optionalText(input.note, 300);
+    const result = await this.db.$transaction(async (tx) => {
+      const application = await tx.bankLoanApplication.findFirst({ where: { id: applicationId, sessionId: actor.sessionId } });
+      if (!application) throw new NotFoundException("Заявка не найдена");
+      if (application.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
+      const session = await tx.gameSession.findUniqueOrThrow({ where: { id: actor.sessionId } });
+      if (decision === "REJECT") {
+        await tx.bankLoanApplication.update({ where: { id: application.id }, data: { status: "REJECTED", decidedAt: new Date(), decidedBy: actor.id } });
+        return { status: "REJECTED" };
+      }
+      const rate = input.rateBasisPoints === undefined ? application.rateBasisPoints : this.money(input.rateBasisPoints, "ставка", { min: 0, max: 10_000 });
+      const quarters = input.quarters === undefined ? application.quarters : this.money(input.quarters, "срок", { min: 1, max: 20 });
+      const principal = application.principal;
+      const totalDue = loanTotalDue(principal, rate, quarters);
+      const loan = await tx.loan.create({ data: {
+        sessionId: actor.sessionId, teamId: application.teamId, principal, rateBasisPoints: rate, quarters, totalDue,
+        remaining: totalDue, principalRemaining: principal, delivery: "BANK", issuedQuarter: Math.max(1, session.currentQuarter),
+        idempotencyKey: `app:${application.id}`, actorId: actor.id,
+      } });
+      await this.move(tx, actor.sessionId, application.teamId, principal, "BANK_LOAN_DISBURSEMENT", `app:${application.id}`, actor.id);
+      await tx.bankLoanApplication.update({ where: { id: application.id }, data: { status: "APPROVED", decidedAt: new Date(), decidedBy: actor.id, loanId: loan.id } });
+      return { status: "APPROVED", loanId: loan.id, totalDue };
+    });
+    await this.notify(actor.sessionId, result.status === "APPROVED" ? "Кредит одобрен" : "Кредит отклонён", note || "Решение банка", null, "BANK");
+    await this.publish(actor.sessionId);
+    return result;
+  }
+
+  async bankSettings(token: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["BANK_ADMIN", "SUPERADMIN"]);
+    const rateBasisPoints = input.rateBasisPoints === undefined ? undefined : this.money(input.rateBasisPoints, "ставка", { min: 0, max: 10_000 });
+    const terms = Array.isArray(input.terms) ? input.terms.filter((value): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 20) : undefined;
+    const current = await this.db.serviceSetting.findUnique({ where: { sessionId_key: { sessionId: actor.sessionId, key: "bank" } } });
+    const next = { ...((current?.value as Json | undefined) ?? { rateBasisPoints: 1000, terms: [1, 2, 3, 4, 5] }), ...(rateBasisPoints === undefined ? {} : { rateBasisPoints }), ...(terms ? { terms } : {}) };
+    await this.db.serviceSetting.upsert({ where: { sessionId_key: { sessionId: actor.sessionId, key: "bank" } }, create: { sessionId: actor.sessionId, key: "bank", value: next }, update: { value: next } });
+    return next;
+  }
+
+  async bankTransactions(token: string) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["BANK_ADMIN", "SUPERADMIN"]);
+    const entries = await this.db.ledgerEntry.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return entries.map((entry) => ({ id: entry.id, teamId: entry.teamId, teamName: byTeam.get(entry.teamId) ?? "—", operationType: entry.operationType, amountSigned: entry.amountSigned, balanceAfter: entry.balanceAfter, createdAt: entry.createdAt.toISOString() }));
+  }
+
+  async transfer(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["BANK_ADMIN", "SUPERADMIN", "CAREER_ADMIN", "FINANCE"]);
+    await this.ensureOpen(actor);
+    const fromTeamId = actor.role === "PLAYER" ? this.team(actor).then((team) => team.id) : this.id(input.fromTeamId, "счёт списания");
+    const from = await fromTeamId;
+    const toTeamId = this.id(input.toTeamId, "счёт получателя");
+    if (from === toTeamId) throw new BadRequestException("Нельзя перевести на тот же счёт");
+    const amount = this.money(input.amount, "сумма перевода");
+    const comment = this.optionalText(input.comment, 200);
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const transfer = await this.db.$transaction(async (tx) => {
+      await tx.team.findFirstOrThrow({ where: { id: toTeamId, sessionId: actor.sessionId } });
+      const existing = await tx.moneyTransfer.findUnique({ where: { sessionId_idempotencyKey: { sessionId: actor.sessionId, idempotencyKey: key } } });
+      if (existing) return existing;
+      await this.move(tx, actor.sessionId, from, -amount, "TRANSFER_OUT", `${key}:out`, actor.id);
+      await this.move(tx, actor.sessionId, toTeamId, amount, "TRANSFER_IN", `${key}:in`, actor.id);
+      return tx.moneyTransfer.create({ data: { sessionId: actor.sessionId, fromTeamId: from, toTeamId, amount, comment, actorId: actor.id, idempotencyKey: key } });
+    });
+    await this.publish(actor.sessionId);
+    return { id: transfer.id, amount: transfer.amount };
+  }
+
+  async reverseTransfer(token: string, id: string) {
+    const actor = await this.require(token, ["ORGANIZER", "SERVICE"], ["SUPERADMIN"]);
+    const transferId = this.id(id, "идентификатор перевода");
+    const result = await this.db.$transaction(async (tx) => {
+      const transfer = await tx.moneyTransfer.findFirst({ where: { id: transferId, sessionId: actor.sessionId } });
+      if (!transfer) throw new NotFoundException("Перевод не найден");
+      if (transfer.reversedAt) throw new ConflictException("Перевод уже отменён");
+      await this.move(tx, actor.sessionId, transfer.toTeamId, -transfer.amount, "TRANSFER_REVERSAL_OUT", `${transfer.id}:rev-out`, actor.id);
+      await this.move(tx, actor.sessionId, transfer.fromTeamId, transfer.amount, "TRANSFER_REVERSAL_IN", `${transfer.id}:rev-in`, actor.id);
+      await tx.moneyTransfer.update({ where: { id: transfer.id }, data: { reversedAt: new Date(), reversedBy: actor.id } });
+      return { reversed: true };
+    });
+    await this.publish(actor.sessionId);
+    return result;
+  }
+
+  // ================= ФАЗА 2: ПРОЕКТЫ И ГРАНТЫ =================
+
+  async projects(token: string) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["ADMINISTRATION_ADMIN", "CITYBUILD_ADMIN", "SUPERADMIN"]);
+    const where = actor.role === "PLAYER" ? { sessionId: actor.sessionId, teamId: actor.teamId ?? undefined } : { sessionId: actor.sessionId };
+    const projects = await this.db.cityProject.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return projects.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString(), decidedAt: item.decidedAt?.toISOString() ?? null }));
+  }
+
+  async createProject(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    await this.ensureOpen(actor);
+    const team = await this.team(actor);
+    const title = this.text(input.title, "название проекта", 120);
+    const description = this.optionalText(input.description, 1000);
+    const projectType = this.optionalText(input.projectType, 60) || "Экономический";
+    const budget = this.money(input.budget, "бюджет", { min: 0, max: 10_000_000 });
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const project = await this.db.cityProject.create({ data: { sessionId: actor.sessionId, teamId: team.id, title, description, projectType, budget, idempotencyKey: key } });
+    await this.notify(actor.sessionId, "Новый проект города", `${team.name}: ${title}`, null, "ADMINISTRATION");
+    await this.publish(actor.sessionId);
+    return { id: project.id, status: project.status };
+  }
+
+  async decideProject(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["ADMINISTRATION_ADMIN", "CITYBUILD_ADMIN", "SUPERADMIN"]);
+    const projectId = this.id(id, "идентификатор проекта");
+    const decision = normalizeDecision(input.decision, ["APPROVE", "REJECT"]);
+    const note = this.optionalText(input.note, 300);
+    const grantAmount = input.grantAmount === undefined ? 0 : this.money(input.grantAmount, "грант", { min: 0, max: 10_000_000 });
+    const result = await this.db.$transaction(async (tx) => {
+      const project = await tx.cityProject.findFirst({ where: { id: projectId, sessionId: actor.sessionId } });
+      if (!project) throw new NotFoundException("Проект не найден");
+      if (project.status !== "PENDING") throw new ConflictException("Проект уже рассмотрен");
+      await tx.cityProject.update({ where: { id: project.id }, data: { status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED", reviewerNote: note, decidedAt: new Date() } });
+      if (input.decision === "APPROVE" && grantAmount > 0) {
+        await tx.grant.create({ data: { sessionId: actor.sessionId, teamId: project.teamId, projectId: project.id, amount: grantAmount, reason: `Грант по проекту «${project.title}»`, idempotencyKey: `project:${project.id}` } });
+        await this.move(tx, actor.sessionId, project.teamId, grantAmount, "PROJECT_GRANT", `project:${project.id}`, actor.id);
+      }
+      return { status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED", grantAmount };
+    });
+    await this.notify(actor.sessionId, "Решение по проекту", result.status === "APPROVED" ? `Одобрен, грант ${result.grantAmount} ₽` : "Отклонён", null, "ADMINISTRATION");
+    await this.publish(actor.sessionId);
+    return result;
+  }
+
+  async grants(token: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["ADMINISTRATION_ADMIN", "CITYBUILD_ADMIN", "SUPERADMIN"]);
+    if (input.teamId === undefined) {
+      const items = await this.db.grant.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 200 });
+      const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+      const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+      return items.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString() }));
+    }
+    const teamId = this.id(input.teamId, "команда");
+    const amount = this.money(input.amount, "сумма гранта", { min: 1, max: 10_000_000 });
+    const reason = this.optionalText(input.reason, 300) || "Грант";
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    await this.db.$transaction(async (tx) => {
+      await tx.grant.create({ data: { sessionId: actor.sessionId, teamId, amount, reason, idempotencyKey: key } });
+      await this.move(tx, actor.sessionId, teamId, amount, "GRANT", key, actor.id);
+    });
+    await this.publish(actor.sessionId);
+    return { ok: true };
+  }
+
+  // ================= ФАЗА 3: КАРЬЕРА =================
+
+  async careerJobs(token: string) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["CAREER_ADMIN", "SUPERADMIN"]);
+    const jobs = await this.db.careerJob.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" } });
+    const applications = actor.role === "PLAYER"
+      ? await this.db.careerApplication.findMany({ where: { sessionId: actor.sessionId, teamId: actor.teamId ?? undefined } })
+      : await this.db.careerApplication.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return {
+      jobs,
+      applications: applications.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString(), decidedAt: item.decidedAt?.toISOString() ?? null })),
+    };
+  }
+
+  async createCareerJob(token: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["CAREER_ADMIN", "SUPERADMIN"]);
+    const title = this.text(input.title, "название вакансии", 120);
+    const profession = this.text(input.profession, "профессия", 60);
+    const level = ["junior", "middle", "senior"].includes(String(input.level)) ? String(input.level) : "junior";
+    const salary = this.money(input.salary, "зарплата", { min: 0, max: 10_000_000 });
+    const slots = input.slots === undefined ? 1 : this.money(input.slots, "количество мест", { min: 1, max: 50 });
+    const job = await this.db.careerJob.create({ data: { sessionId: actor.sessionId, title, profession, level, salary, slots } });
+    await this.publish(actor.sessionId);
+    return job;
+  }
+
+  async applyCareerJob(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    await this.ensureOpen(actor);
+    const team = await this.team(actor);
+    const jobId = this.id(id, "идентификатор вакансии");
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const job = await this.db.careerJob.findFirst({ where: { id: jobId, sessionId: actor.sessionId, status: "OPEN" } });
+    if (!job) throw new NotFoundException("Вакансия не найдена или закрыта");
+    const application = await this.db.careerApplication.create({ data: { sessionId: actor.sessionId, jobId: job.id, teamId: team.id, note: this.optionalText(input.note, 300), idempotencyKey: key } });
+    await this.notify(actor.sessionId, "Заявка на вакансию", `${team.name} → ${job.title}`, null, "CAREER");
+    await this.publish(actor.sessionId);
+    return { id: application.id, status: application.status };
+  }
+
+  async decideCareerApplication(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["CAREER_ADMIN", "SUPERADMIN"]);
+    const applicationId = this.id(id, "идентификатор заявки");
+    if (input.decision !== "APPROVE" && input.decision !== "REJECT") throw new BadRequestException("Укажите решение: APPROVE или REJECT");
+    const result = await this.db.$transaction(async (tx) => {
+      const application = await tx.careerApplication.findFirst({ where: { id: applicationId, sessionId: actor.sessionId } });
+      if (!application) throw new NotFoundException("Заявка не найдена");
+      if (application.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
+      await tx.careerApplication.update({ where: { id: application.id }, data: { status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED", decidedAt: new Date() } });
+      if (input.decision === "APPROVE") {
+        const job = await tx.careerJob.findUniqueOrThrow({ where: { id: application.jobId } });
+        const accepted = await tx.careerApplication.count({ where: { jobId: job.id, status: "APPROVED" } });
+        if (accepted >= job.slots) await tx.careerJob.update({ where: { id: job.id }, data: { status: "CLOSED" } });
+      }
+      return { status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED" };
+    });
+    await this.publish(actor.sessionId);
+    return result;
+  }
+
+  async careerOffers(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["CAREER_ADMIN", "SUPERADMIN"]);
+    if (input.action === "CREATE") {
+      if (actor.role !== "PLAYER") throw new ForbiddenException("Офферы отправляют команды");
+      await this.ensureOpen(actor);
+      const from = await this.team(actor);
+      const toTeamId = this.id(input.toTeamId, "команда");
+      if (from.id === toTeamId) throw new BadRequestException("Нельзя отправить оффер своей команде");
+      const profession = this.text(input.profession, "профессия", 60);
+      const level = ["junior", "middle", "senior"].includes(String(input.level)) ? String(input.level) : "junior";
+      const salary = this.money(input.salary, "зарплата", { min: 0, max: 10_000_000 });
+      const key = this.id(input.idempotencyKey, "ключ операции");
+      const offer = await this.db.employmentOffer.create({ data: { sessionId: actor.sessionId, fromTeamId: from.id, toTeamId, profession, level, salary, message: this.optionalText(input.message, 300), idempotencyKey: key } });
+      await this.notify(actor.sessionId, "Новый оффер", `${from.name}: ${profession}, ${salary} ₽/цикл`, toTeamId, "CAREER");
+      await this.publish(actor.sessionId);
+      return offer;
+    }
+    const where = actor.role === "PLAYER"
+      ? (actor.teamId ? { sessionId: actor.sessionId, OR: [{ fromTeamId: actor.teamId }, { toTeamId: actor.teamId }] } : null)
+      : { sessionId: actor.sessionId };
+    if (!where) return [];
+    const offers = await this.db.employmentOffer.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return offers.map((item) => ({ ...item, fromName: byTeam.get(item.fromTeamId) ?? "—", toName: byTeam.get(item.toTeamId) ?? "—", createdAt: item.createdAt.toISOString(), decidedAt: item.decidedAt?.toISOString() ?? null }));
+  }
+
+  async decideOffer(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    const offerId = this.id(id, "идентификатор оффера");
+    if (input.decision !== "ACCEPT" && input.decision !== "DECLINE") throw new BadRequestException("Укажите решение: ACCEPT или DECLINE");
+    const result = await this.db.$transaction(async (tx) => {
+      const offer = await tx.employmentOffer.findFirst({ where: { id: offerId, sessionId: actor.sessionId } });
+      if (!offer) throw new NotFoundException("Оффер не найден");
+      if (offer.toTeamId !== (actor.role === "PLAYER" ? actor.teamId : null)) throw new ForbiddenException("Оффер адресован другой команде");
+      if (offer.status !== "PENDING") throw new ConflictException("Оффер уже рассмотрен");
+      await tx.employmentOffer.update({ where: { id: offer.id }, data: { status: input.decision === "ACCEPT" ? "ACCEPTED" : "DECLINED", decidedAt: new Date() } });
+      return { status: input.decision === "ACCEPT" ? "ACCEPTED" : "DECLINED" };
+    });
+    await this.publish(actor.sessionId);
+    return result;
+  }
+
+  async interviews(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["CAREER_ADMIN", "CAREER_HEAD", "SUPERADMIN"]);
+    if (input.action === "CREATE") {
+      if (actor.role !== "PLAYER") throw new ForbiddenException("Запрос отправляет команда");
+      await this.ensureOpen(actor);
+      const team = await this.team(actor);
+      const profession = this.text(input.profession, "профессия", 60);
+      const targetLevel = ["junior", "middle", "senior"].includes(String(input.targetLevel)) ? String(input.targetLevel) : "middle";
+      const key = this.id(input.idempotencyKey, "ключ операции");
+      const interview = await this.db.interview.create({ data: { sessionId: actor.sessionId, teamId: team.id, profession, targetLevel, idempotencyKey: key } });
+      await this.notify(actor.sessionId, "Запрос на собеседование", `${team.name}: ${profession} → ${targetLevel}`, null, "CAREER");
+      await this.publish(actor.sessionId);
+      return interview;
+    }
+    const where = actor.role === "PLAYER" ? { sessionId: actor.sessionId, teamId: actor.teamId ?? undefined } : { sessionId: actor.sessionId };
+    const items = await this.db.interview.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return items.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString(), decidedAt: item.decidedAt?.toISOString() ?? null, scheduledAt: item.scheduledAt?.toISOString() ?? null }));
+  }
+
+  async decideInterview(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["CAREER_ADMIN", "CAREER_HEAD", "SUPERADMIN"]);
+    const interviewId = this.id(id, "идентификатор собеседования");
+    if (input.decision !== "PASS" && input.decision !== "FAIL") throw new BadRequestException("Укажите решение: PASS или FAIL");
+    const score = input.score === undefined ? undefined : this.money(input.score, "оценка", { min: 0, max: 100 });
+    const comment = this.optionalText(input.comment, 300);
+    const result = await this.db.interview.updateMany({ where: { id: interviewId, sessionId: actor.sessionId, status: "PENDING" }, data: { status: input.decision === "PASS" ? "PASSED" : "FAILED", score, comment, decidedAt: new Date() } });
+    if (!result.count) throw new ConflictException("Собеседование уже рассмотрено");
+    await this.publish(actor.sessionId);
+    return { status: input.decision === "PASS" ? "PASSED" : "FAILED" };
+  }
+
+  // ================= ФАЗА 4: МЕДИА И МАГАЗИН =================
+
+  async media(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["MEDIA_ADMIN", "SMM", "SUPERADMIN"]);
+    const prices = await this.db.mediaPrice.findMany({ where: { sessionId: actor.sessionId } });
+    const where = actor.role === "PLAYER" ? { sessionId: actor.sessionId, teamId: actor.teamId ?? undefined } : { sessionId: actor.sessionId };
+    const requests = await this.db.mediaRequest.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return {
+      prices: Object.fromEntries(prices.map((item) => [item.kind, item.price])),
+      requests: requests.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString(), publishedAt: item.publishedAt?.toISOString() ?? null })),
+    };
+  }
+
+  async mediaPrices(token: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["MEDIA_ADMIN", "SUPERADMIN"]);
+    const kind = this.text(input.kind, "тип публикации", 40);
+    const price = this.money(input.price, "цена", { min: 0, max: 10_000_000 });
+    await this.db.mediaPrice.upsert({ where: { sessionId_kind: { sessionId: actor.sessionId, kind } }, create: { sessionId: actor.sessionId, kind, price }, update: { price } });
+    return { kind, price };
+  }
+
+  async mediaRequest(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    await this.ensureOpen(actor);
+    const team = await this.team(actor);
+    const kind = this.text(input.kind, "тип публикации", 40);
+    const title = this.text(input.title, "заголовок", 140);
+    const body = this.optionalText(input.body, 2000);
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const priceRow = await this.db.mediaPrice.findUnique({ where: { sessionId_kind: { sessionId: actor.sessionId, kind } } });
+    const price = priceRow?.price ?? 0;
+    const request = await this.db.$transaction(async (tx) => {
+      if (price > 0) await this.move(tx, actor.sessionId, team.id, -price, "MEDIA_PUBLICATION", key, actor.id);
+      return tx.mediaRequest.create({ data: { sessionId: actor.sessionId, teamId: team.id, kind, title, body, price, idempotencyKey: key } });
+    });
+    await this.notify(actor.sessionId, "Заявка на публикацию", `${team.name}: ${title}`, null, "MEDIA");
+    await this.publish(actor.sessionId);
+    return { id: request.id, status: request.status, price };
+  }
+
+  async decideMedia(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["MEDIA_ADMIN", "SMM", "SUPERADMIN"]);
+    const requestId = this.id(id, "идентификатор заявки");
+    if (input.decision !== "APPROVE" && input.decision !== "REJECT") throw new BadRequestException("Укажите решение: APPROVE или REJECT");
+    const note = this.optionalText(input.note, 300);
+    const result = await this.db.$transaction(async (tx) => {
+      const request = await tx.mediaRequest.findFirst({ where: { id: requestId, sessionId: actor.sessionId } });
+      if (!request) throw new NotFoundException("Заявка не найдена");
+      if (request.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
+      if (input.decision === "REJECT" && request.price > 0) {
+        await this.move(tx, actor.sessionId, request.teamId, request.price, "MEDIA_REFUND", `${request.id}:refund`, actor.id);
+      }
+      await tx.mediaRequest.update({ where: { id: request.id }, data: { status: input.decision === "APPROVE" ? "PUBLISHED" : "REJECTED", reviewerNote: note, publishedAt: input.decision === "APPROVE" ? new Date() : null } });
+      return { status: input.decision === "APPROVE" ? "PUBLISHED" : "REJECTED" };
+    });
+    await this.publish(actor.sessionId);
+    return result;
+  }
+
+  async shop(token: string) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["SHOP_ADMIN", "SUPERADMIN"]);
+    const products = await this.db.shopProduct.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" } });
+    const purchases = actor.role === "PLAYER"
+      ? await this.db.shopPurchase.findMany({ where: { sessionId: actor.sessionId, teamId: actor.teamId ?? undefined }, orderBy: { createdAt: "desc" }, take: 100 })
+      : await this.db.shopPurchase.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 200 });
+    return { products, purchases: purchases.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() })) };
+  }
+
+  async shopProduct(token: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["SHOP_ADMIN", "SUPERADMIN"]);
+    if (input.action === "DELETE") {
+      const id = this.id(input.id, "идентификатор товара");
+      await this.db.shopProduct.updateMany({ where: { id, sessionId: actor.sessionId }, data: { active: false } });
+      return { ok: true };
+    }
+    if (input.action === "UPDATE") {
+      const id = this.id(input.id, "идентификатор товара");
+      const data: { name?: string; category?: string; price?: number; stock?: number; active?: boolean } = {};
+      if (input.name !== undefined) data.name = this.text(input.name, "название", 120);
+      if (input.category !== undefined) data.category = this.text(input.category, "категория", 60);
+      if (input.price !== undefined) data.price = this.money(input.price, "цена", { min: 0, max: 10_000_000 });
+      if (input.stock !== undefined) data.stock = this.money(input.stock, "остаток", { min: 0, max: 1_000_000 });
+      if (input.active !== undefined) data.active = Boolean(input.active);
+      const updated = await this.db.shopProduct.updateMany({ where: { id, sessionId: actor.sessionId }, data });
+      if (!updated.count) throw new NotFoundException("Товар не найден");
+      return { ok: true };
+    }
+    const name = this.text(input.name, "название", 120);
+    const category = this.optionalText(input.category, 60) || "Товар";
+    const price = this.money(input.price, "цена", { min: 0, max: 10_000_000 });
+    const stock = input.stock === undefined ? 0 : this.money(input.stock, "остаток", { min: 0, max: 1_000_000 });
+    const product = await this.db.shopProduct.create({ data: { sessionId: actor.sessionId, name, category, price, stock } });
+    await this.publish(actor.sessionId);
+    return product;
+  }
+
+  async shopBuy(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    await this.ensureOpen(actor);
+    const team = await this.team(actor);
+    const productId = this.id(id, "идентификатор товара");
+    const quantity = this.money(input.quantity ?? 1, "количество", { min: 1, max: 999 });
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const purchase = await this.db.$transaction(async (tx) => {
+      const product = await tx.shopProduct.findFirst({ where: { id: productId, sessionId: actor.sessionId, active: true } });
+      if (!product) throw new NotFoundException("Товар не найден");
+      if (product.stock < quantity) throw new ConflictException(`Осталось только ${product.stock} шт.`);
+      const total = product.price * quantity;
+      await tx.shopProduct.update({ where: { id: product.id }, data: { stock: { decrement: quantity } } });
+      await this.move(tx, actor.sessionId, team.id, -total, "SHOP_PURCHASE", key, actor.id);
+      return tx.shopPurchase.create({ data: { sessionId: actor.sessionId, teamId: team.id, productId: product.id, quantity, unitPrice: product.price, totalPrice: total, idempotencyKey: key } });
+    });
+    await this.publish(actor.sessionId);
+    return { id: purchase.id, total: purchase.totalPrice };
+  }
+
+  // ================= ФАЗА 5: КАРТА, ИНВЕСТИЦИИ, ПРОВЕРКИ, ПРОЧЕЕ =================
+
+  async mapTiles(token: string) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["CITYBUILD_ADMIN", "SUPERADMIN"]);
+    const tiles = await this.db.mapTile.findMany({ where: { sessionId: actor.sessionId }, orderBy: [{ y: "asc" }, { x: "asc" }] });
+    const placements = await this.db.placementApplication.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return { tiles, placements: placements.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString(), decidedAt: item.decidedAt?.toISOString() ?? null })) };
+  }
+
+  async seedMap(token: string, input: Json) {
+    const actor = await this.require(token, ["ORGANIZER", "SERVICE"], ["CITYBUILD_ADMIN", "SUPERADMIN"]);
+    const width = input.width === undefined ? 8 : this.money(input.width, "ширина", { min: 2, max: 20 });
+    const height = input.height === undefined ? 6 : this.money(input.height, "высота", { min: 2, max: 20 });
+    const existing = await this.db.mapTile.count({ where: { sessionId: actor.sessionId } });
+    if (existing) throw new ConflictException("Карта уже создана");
+    const data = [];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        data.push({ sessionId: actor.sessionId, x, y, district: y < Math.ceil(height / 2) ? "Центр" : "Промзона" });
+      }
+    }
+    await this.db.mapTile.createMany({ data });
+    return { created: data.length };
+  }
+
+  async placementApply(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    await this.ensureOpen(actor);
+    const team = await this.team(actor);
+    const tileId = this.id(input.tileId, "участок");
+    const objectTypeCode = this.text(input.objectTypeCode, "тип здания", 40);
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const tile = await this.db.mapTile.findFirst({ where: { id: tileId, sessionId: actor.sessionId } });
+    if (!tile) throw new NotFoundException("Участок не найден");
+    if (tile.status !== "FREE") throw new ConflictException("Участок уже занят или в резерве");
+    const application = await this.db.placementApplication.create({ data: { sessionId: actor.sessionId, teamId: team.id, tileId, objectTypeCode, idempotencyKey: key } });
+    await this.db.mapTile.update({ where: { id: tile.id }, data: { status: "RESERVED" } });
+    await this.notify(actor.sessionId, "Заявка на размещение", `${team.name}: ${objectTypeCode}`, null, "CITYBUILD");
+    await this.publish(actor.sessionId);
+    return { id: application.id, status: application.status };
+  }
+
+  async decidePlacement(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["CITYBUILD_ADMIN", "SUPERADMIN"]);
+    const applicationId = this.id(id, "идентификатор заявки");
+    if (input.decision !== "APPROVE" && input.decision !== "REJECT") throw new BadRequestException("Укажите решение: APPROVE или REJECT");
+    const note = this.optionalText(input.reviewerNote, 300);
+    const result = await this.db.$transaction(async (tx) => {
+      const application = await tx.placementApplication.findFirst({ where: { id: applicationId, sessionId: actor.sessionId } });
+      if (!application) throw new NotFoundException("Заявка не найдена");
+      if (application.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
+      await tx.placementApplication.update({ where: { id: application.id }, data: { status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED", reviewerNote: note, decidedAt: new Date() } });
+      await tx.mapTile.update({ where: { id: application.tileId }, data: input.decision === "APPROVE" ? { status: "BUILT", teamId: application.teamId, objectTypeCode: application.objectTypeCode } : { status: "FREE" } });
+      return { status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED" };
+    });
+    await this.publish(actor.sessionId);
+    return result;
+  }
+
+  async corporations(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["INVESTOR_ADMIN", "SUPERADMIN", "FINANCE"]);
+    if (input.action === "CREATE") {
+      if (actor.role !== "PLAYER") throw new ForbiddenException("Корпорации создают команды");
+      const team = await this.team(actor);
+      const name = this.text(input.name, "название корпорации", 80);
+      const corporation = await this.db.corporation.create({ data: { sessionId: actor.sessionId, name, balance: 0 } });
+      await this.db.corporationMember.create({ data: { corporationId: corporation.id, teamId: team.id, role: "owner" } });
+      return corporation;
+    }
+    const corporations = await this.db.corporation.findMany({ where: { sessionId: actor.sessionId }, include: { members: true, investments: true }, orderBy: { createdAt: "desc" } });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return corporations.map((item) => ({ ...item, createdAt: item.createdAt.toISOString(), members: item.members.map((member) => ({ ...member, teamName: byTeam.get(member.teamId) ?? "—" })), investments: item.investments.map((deal) => ({ ...deal, createdAt: deal.createdAt.toISOString() })) }));
+  }
+
+  async invest(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    await this.ensureOpen(actor);
+    const team = await this.team(actor);
+    const corporationId = this.id(input.corporationId, "корпорация");
+    const amount = this.money(input.amount, "сумма инвестиции", { min: 1000, max: 100_000_000 });
+    const cycles = input.cycles === undefined ? 1 : this.money(input.cycles, "срок", { min: 1, max: 20 });
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const deal = await this.db.$transaction(async (tx) => {
+      const corporation = await tx.corporation.findFirst({ where: { id: corporationId, sessionId: actor.sessionId } });
+      if (!corporation) throw new NotFoundException("Корпорация не найдена");
+      await this.move(tx, actor.sessionId, team.id, -amount, "INVESTMENT_OUT", key, actor.id);
+      await tx.corporation.update({ where: { id: corporation.id }, data: { balance: { increment: amount } } });
+      return tx.investmentDeal.create({ data: { sessionId: actor.sessionId, corporationId: corporation.id, investorTeamId: team.id, amount, returnPerCycle: investmentReturn(amount), cycles, idempotencyKey: key } });
+    });
+    await this.publish(actor.sessionId);
+    return deal;
+  }
+
+  async portfolio(token: string) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["INVESTOR", "INVESTOR_ADMIN", "SUPERADMIN"]);
+    const where = actor.role === "PLAYER" ? { sessionId: actor.sessionId, investorTeamId: actor.teamId ?? undefined } : { sessionId: actor.sessionId };
+    const deals = await this.db.investmentDeal.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 });
+    return deals.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }));
+  }
+
+  async inspections(token: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["INSPECTOR", "SUPERADMIN"]);
+    if (input.action === "CREATE") {
+      const teamId = this.id(input.teamId, "команда");
+      const result = input.result === "VIOLATION" ? "VIOLATION" : "OK";
+      const comment = this.optionalText(input.comment, 300);
+      const fineAmount = result === "VIOLATION" ? this.money(input.fineAmount ?? 0, "штраф", { min: 0, max: 10_000_000 }) : 0;
+      const key = this.id(input.idempotencyKey, "ключ операции");
+      await this.db.$transaction(async (tx) => {
+        await tx.inspection.create({ data: { sessionId: actor.sessionId, teamId, result, comment, fineAmount, idempotencyKey: key } });
+        if (fineAmount > 0) {
+          await this.move(tx, actor.sessionId, teamId, -fineAmount, "INSPECTION_FINE", key, actor.id);
+          await tx.team.update({ where: { id: teamId }, data: { unpaidFines: { increment: fineAmount }, violations: { increment: 1 } } });
+        }
+      });
+      await this.publish(actor.sessionId);
+      return { ok: true };
+    }
+    const items = await this.db.inspection.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return items.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString() }));
+  }
+
+  async appeals(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["ADMINISTRATION_ADMIN", "SUPERADMIN"]);
+    if (input.action === "CREATE") {
+      if (actor.role !== "PLAYER") throw new ForbiddenException("Обращения пишут команды");
+      await this.ensureOpen(actor);
+      const team = await this.team(actor);
+      const subject = this.text(input.subject, "тема", 140);
+      const body = this.optionalText(input.body, 2000);
+      const key = this.id(input.idempotencyKey, "ключ операции");
+      const appeal = await this.db.mayorAppeal.create({ data: { sessionId: actor.sessionId, teamId: team.id, subject, body, idempotencyKey: key } });
+      await this.notify(actor.sessionId, "Обращение к мэру", `${team.name}: ${subject}`, null, "ADMINISTRATION");
+      await this.publish(actor.sessionId);
+      return { id: appeal.id, status: appeal.status };
+    }
+    const where = actor.role === "PLAYER" ? { sessionId: actor.sessionId, teamId: actor.teamId ?? undefined } : { sessionId: actor.sessionId };
+    const items = await this.db.mayorAppeal.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return items.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString(), decidedAt: item.decidedAt?.toISOString() ?? null }));
+  }
+
+  async decideAppeal(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["ADMINISTRATION_ADMIN", "SUPERADMIN"]);
+    const appealId = this.id(id, "идентификатор обращения");
+    if (input.decision !== "RESOLVE" && input.decision !== "REJECT") throw new BadRequestException("Укажите решение: RESOLVE или REJECT");
+    const response = this.optionalText(input.response, 1000);
+    const result = await this.db.mayorAppeal.updateMany({ where: { id: appealId, sessionId: actor.sessionId, status: "PENDING" }, data: { status: input.decision === "RESOLVE" ? "RESOLVED" : "REJECTED", response, decidedAt: new Date() } });
+    if (!result.count) throw new ConflictException("Обращение уже рассмотрено");
+    await this.publish(actor.sessionId);
+    return { ok: true };
+  }
+
+  async achievements(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["SUPERADMIN"]);
+    if (input.action === "CREATE") {
+      const code = this.text(input.code, "код достижения", 40).toUpperCase();
+      const title = this.text(input.title, "название", 120);
+      const description = this.optionalText(input.description, 300);
+      const points = input.points === undefined ? 0 : this.money(input.points, "очки", { min: 0, max: 100_000 });
+      const achievement = await this.db.achievement.upsert({ where: { sessionId_code: { sessionId: actor.sessionId, code } }, create: { sessionId: actor.sessionId, code, title, description, points }, update: { title, description, points } });
+      return achievement;
+    }
+    if (input.action === "AWARD") {
+      const achievementId = this.id(input.achievementId, "достижение");
+      const teamId = this.id(input.teamId, "команда");
+      await this.db.teamAchievement.upsert({ where: { achievementId_teamId: { achievementId, teamId } }, create: { achievementId, teamId, sessionId: actor.sessionId }, update: {} });
+      return { ok: true };
+    }
+    const [items, awards] = await Promise.all([
+      this.db.achievement.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "asc" } }),
+      this.db.teamAchievement.findMany({ where: { sessionId: actor.sessionId } }),
+    ]);
+    return { items, awards };
+  }
+
+  async notifications(token: string) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["SUPERADMIN"]);
+    const where = actor.role === "PLAYER"
+      ? { sessionId: actor.sessionId, OR: [{ teamId: null }, { teamId: actor.teamId ?? undefined }] }
+      : { sessionId: actor.sessionId };
+    const items = await this.db.notification.findMany({ where, orderBy: { createdAt: "desc" }, take: 50 });
+    return items.map((item) => ({ ...item, createdAt: item.createdAt.toISOString(), readAt: item.readAt?.toISOString() ?? null }));
+  }
+
+  async markNotificationsRead(token: string) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["SUPERADMIN"]);
+    const where = actor.role === "PLAYER"
+      ? { sessionId: actor.sessionId, readAt: null, OR: [{ teamId: null }, { teamId: actor.teamId ?? undefined }] }
+      : { sessionId: actor.sessionId, readAt: null };
+    await this.db.notification.updateMany({ where, data: { readAt: new Date() } });
+    return { ok: true };
+  }
+
+  async settings(token: string) {
+    const actor = await this.require(token, ["ORGANIZER", "SERVICE"], ["SUPERADMIN"]);
+    const rows = await this.db.serviceSetting.findMany({ where: { sessionId: actor.sessionId } });
+    return Object.fromEntries(rows.map((row) => [row.key, row.value]));
+  }
+
+  async updateSettings(token: string, input: Json) {
+    const actor = await this.require(token, ["ORGANIZER", "SERVICE"], ["SUPERADMIN"]);
+    const key = this.text(input.key, "ключ настройки", 60);
+    if (input.value === undefined) throw new BadRequestException("Укажите значение");
+    await this.db.serviceSetting.upsert({ where: { sessionId_key: { sessionId: actor.sessionId, key } }, create: { sessionId: actor.sessionId, key, value: input.value as object }, update: { value: input.value as object } });
+    return { key, value: input.value };
+  }
+
+  // ---------- сервисные коды ----------
+
+  async serviceCodes(token: string) {
+    const actor = await this.require(token, ["ORGANIZER"]);
+    const credentials = await this.db.joinCredential.findMany({ where: { sessionId: actor.sessionId, purpose: "SERVICE_LOGIN", revokedAt: null } });
+    const sessions = await this.db.serviceSession.findMany({ where: { gameSessionId: actor.sessionId, revokedAt: null }, select: { serviceRole: true } });
+    const online = new Set(sessions.map((item) => item.serviceRole));
+    return credentials.filter((item) => item.serviceRole).map((item) => ({
+      serviceRole: item.serviceRole,
+      code: this.decrypt(item.secretCipher),
+      used: item.usedCount > 0,
+      online: online.has(item.serviceRole!),
+    }));
+  }
+
+  async rotateServiceCode(token: string, serviceRole: string) {
+    const actor = await this.require(token, ["ORGANIZER"]);
+    if (!Object.values(ServiceRole).includes(serviceRole as ServiceRole)) throw new BadRequestException("Неизвестная служба");
+    const code = this.serviceCode();
+    const updated = await this.db.joinCredential.updateMany({
+      where: { sessionId: actor.sessionId, purpose: "SERVICE_LOGIN", serviceRole: serviceRole as ServiceRole },
+      data: { secretHash: this.codeHash(code), secretCipher: this.encrypt(code), usedCount: 0, revokedAt: null },
+    });
+    if (!updated.count) throw new NotFoundException("Код службы не найден");
+    await this.db.serviceSession.updateMany({ where: { gameSessionId: actor.sessionId, serviceRole: serviceRole as ServiceRole }, data: { revokedAt: new Date() } });
+    return { serviceRole, code };
+  }
+
+  private encrypt(value: string) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", this.encryptionKey, iv);
+    const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64url");
+  }
+
+  private decrypt(value: string) {
+    const raw = Buffer.from(value, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", this.encryptionKey, raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+  }
+}

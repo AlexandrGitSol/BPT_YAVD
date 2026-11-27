@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
 
-export type LobbyRole = "ORGANIZER" | "STAFF" | "PLAYER";
+export type LobbyRole = "ORGANIZER" | "STAFF" | "PLAYER" | "SERVICE";
 export type Station = { type: string; enabled: boolean; ready: boolean; assigned: boolean };
 export type LobbyPlayer = { id: string; teamId: string | null; displayName: string; disqualified: boolean };
 export type LobbyTeam = { id: string; name: string; code: string; color: string; avatar: number; balance: number; assetsCount: number; buildings?: Record<string, number>; members: number; participants?: LobbyPlayer[] };

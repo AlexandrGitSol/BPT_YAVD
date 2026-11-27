@@ -28,6 +28,9 @@ async function bootstrap() {
   });
   const lobby = app.get(LobbyService);
   lobby.attachSocketServer(io);
+  const globals = globalThis as { __skylineIo?: Server; __skylineLobby?: LobbyService };
+  globals.__skylineIo = io;
+  globals.__skylineLobby = lobby;
   io.on("connection", (socket) => {
     void lobby.connect(socket).catch(() => socket.disconnect(true));
   });

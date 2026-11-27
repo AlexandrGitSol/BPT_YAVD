@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, createHash, createHmac, createCipheriv, createDecipheriv } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, UnauthorizedException } from "@nestjs/common";
-import { CredentialPurpose, MatchSnapshotPhase, Prisma, PrismaClient, SessionStatus, StationType } from "@prisma/client";
+import { CredentialPurpose, MatchSnapshotPhase, Prisma, PrismaClient, ServiceRole, SessionStatus, StationType } from "@prisma/client";
 import type { Server, Socket } from "socket.io";
 import { completedQuarters, matchPhaseAt, quarterAt, sessionExpired } from "./quarter-timing.js";
 import { settleQuarter } from "./quarter-production.js";
@@ -17,7 +17,7 @@ const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const digits = "23456789";
 const openSessionStatuses: SessionStatus[] = [SessionStatus.WAITING, SessionStatus.ACTIVE, SessionStatus.PAUSED];
 const adminPresenceStaleMs = 30_000;
-type Actor = { role: "ORGANIZER" | "PLAYER" | "STAFF"; sessionId: string; id: string; stationType?: StationType };
+type Actor = { role: "ORGANIZER" | "PLAYER" | "STAFF" | "SERVICE"; sessionId: string; id: string; stationType?: StationType; serviceRole?: ServiceRole };
 
 @Injectable()
 export class LobbyService implements OnModuleInit, OnModuleDestroy {
@@ -106,6 +106,10 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
           { sessionId: created.id, purpose: CredentialPurpose.PUBLIC_DISPLAY, secretHash: this.codeHash(projectorCode), secretCipher: this.encrypt(projectorCode), usesLimit: 1 },
           { sessionId: created.id, purpose: CredentialPurpose.PUBLIC_DISPLAY, secretHash: this.tokenHash(projectorToken), secretCipher: this.encrypt(projectorToken) },
           ...staffCodes.map(({ stationType, code }) => ({ sessionId: created.id, purpose: CredentialPurpose.STAFF_LOGIN, stationType, secretHash: this.codeHash(code), secretCipher: this.encrypt(code), usesLimit: 1 })),
+          ...Object.values(ServiceRole).map((serviceRole) => {
+            const code = this.staffCode();
+            return { sessionId: created.id, purpose: CredentialPurpose.SERVICE_LOGIN, serviceRole, secretHash: this.codeHash(code), secretCipher: this.encrypt(code), usesLimit: 1 };
+          }),
         ] });
         await tx.projectorState.create({ data: { sessionId: created.id } });
         await tx.stationReadiness.createMany({ data: stations.map((stationType) => ({ sessionId: created.id, stationType, enabled: bptActiveStations.has(stationType), required: bptActiveStations.has(stationType) })) });
@@ -211,16 +215,18 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
   async actor(token: string): Promise<Actor> {
     if (!token || token.length < 32) throw new UnauthorizedException("Токен отсутствует");
     const hash = this.tokenHash(token);
-    const [organizer, additionalOrganizer, player, staff] = await Promise.all([
+    const [organizer, additionalOrganizer, player, staff, service] = await Promise.all([
       this.db.gameSession.findUnique({ where: { organizerTokenHash: hash } }),
       this.db.organizerSession.findUnique({ where: { sessionTokenHash: hash } }),
       this.db.participant.findUnique({ where: { sessionTokenHash: hash } }),
       this.db.staffSession.findUnique({ where: { sessionTokenHash: hash } }),
+      this.db.serviceSession.findUnique({ where: { sessionTokenHash: hash } }),
     ]);
     if (organizer) return { role: "ORGANIZER", sessionId: organizer.id, id: organizer.id };
     if (additionalOrganizer && !additionalOrganizer.revokedAt) return { role: "ORGANIZER", sessionId: additionalOrganizer.gameSessionId, id: additionalOrganizer.id };
     if (player) return { role: "PLAYER", sessionId: player.sessionId, id: player.id };
     if (staff && !staff.revokedAt) return { role: "STAFF", sessionId: staff.gameSessionId, id: staff.id, stationType: staff.stationType };
+    if (service && !service.revokedAt) return { role: "SERVICE", sessionId: service.gameSessionId, id: service.id, serviceRole: service.serviceRole };
     throw new UnauthorizedException("Сессия устройства не найдена");
   }
 
@@ -307,7 +313,7 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
       permitsByTeam: actor.role === "PLAYER" ? undefined : Object.fromEntries(session.teams.map((team) => [team.id, session.eventPermits.filter((permit) => permit.teamId === team.id && !permit.usedAt).length])),
       matchPhase: session.status === SessionStatus.PAUSED ? "PAUSED" : session.startsAt ? matchPhaseAt(session.startsAt, session.quarterDurationSec, session.totalQuarters, new Date(), session.negotiationAfterCycles)?.kind ?? "OVERTIME" : "WAITING",
       serverTime: Date.now(), sequence: session.eventSequence, role: actor.role, results, resultHistory,
-      stationType: actor.stationType ?? null, participantId: player?.id ?? null, teamId: player?.teamId ?? null,
+      stationType: actor.stationType ?? null, serviceRole: actor.serviceRole ?? null, participantId: player?.id ?? null, teamId: player?.teamId ?? null,
       disqualified: !!player?.disqualifiedAt, teams,
       assets: assets.map((asset) => ({ id: asset.id, code: asset.objectType.code, label: asset.objectType.label, category: asset.objectType.category, quantity: asset.quantity, purchaseTotal: asset.totalPrice ?? asset.quantity * (asset.unitPrice ?? asset.objectType.purchaseBasePrice), incomePerCycle: asset.objectType.incomePerCycle, builtInQuarter: asset.builtInQuarter, firstProductionQuarter: asset.firstProductionQuarter, yields: asset.objectType.yields.map((item) => ({ code: item.resourceType.code, label: item.resourceType.label, unitsPerQuarter: item.unitsPerQuarter })) })),
       incomePreview: informationHidden ? null : player?.teamId ? calculateCycleIncome(incomeAssets.map((asset) => ({ id: asset.id, teamId: asset.teamId, code: asset.objectType.code, quantity: asset.quantity, firstProductionQuarter: asset.firstProductionQuarter, netIncome: asset.objectType.incomePerCycle, listedIncome: Number((asset.objectType.productionRules as { listedIncome?: number }).listedIncome ?? asset.objectType.incomePerCycle) })), playerPatents.map((patent) => ({ ownedObjectId: patent.ownedObjectId, registeredQuarter: patent.registeredQuarter, duration: patent.duration, coefficientBasisPoints: patent.coefficientBasisPoints })), Math.max(1, session.currentQuarter), incomeSupplies.filter((item): item is typeof item & { startsQuarter: number } => item.startsQuarter !== null).map((item) => ({ sourceAssetId: item.sourceAssetId, targetAssetId: item.targetAssetId, targetUnitIndex: item.targetUnitIndex, startsQuarter: item.startsQuarter, endsQuarter: item.endsQuarter, duration: item.duration }))).get(player.teamId) ?? 0 : 0,
