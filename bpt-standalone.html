@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#45998c">
+<title>Финал БПТ — Платформа (Полная версия)</title>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #eef6f5;
+  --panel: #ffffff;
+  --panel2: #f0f4f5;
+  --border: #dce4e6;
+  --text: #111111;
+  --muted: #6b7a7d;
+  --teal: #55b3a5;
+  --teal-dark: #45998c;
+  --teal-deep: #357a70;
+  --teal-light: #e8f4f2;
+  --crimson: #d62d64;
+  --crimson-hover: #b52252;
+  --white: #ffffff;
+  --success: #2e7d32;
+  --danger: #d32f2f;
+  --warning: #f57c00;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  font-family: 'Inter', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+button, input, select, textarea { font-family: inherit; }
+h1, h2, h3, h4, h5, h6 { font-family: 'Montserrat', sans-serif; }
+
+.login-wrap {
+  display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 16px;
+  background: linear-gradient(135deg, var(--teal) 0%, var(--teal-dark) 100%);
+}
+.login-card {
+  background: var(--white); padding: 36px 28px; border-radius: 24px; width: 100%; max-width: 440px;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+}
+.btn {
+  padding: 12px 24px; border: none; border-radius: 30px; font-weight: 700; font-size: 14px;
+  transition: all 0.15s; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
+  font-family: 'Montserrat', sans-serif;
+}
+.btn:active { transform: scale(0.97); }
+.btn-primary { background: var(--crimson); color: var(--white); }
+.btn-primary:hover { background: var(--crimson-hover); }
+.btn-secondary { background: var(--teal-dark); color: var(--white); }
+.btn-outline { background: transparent; border: 2px solid var(--border); color: var(--text); }
+.btn-success { background: var(--success); color: var(--white); }
+.btn-warning { background: var(--warning); color: var(--white); }
+.btn-danger { background: var(--danger); color: var(--white); }
+.btn-sm { padding: 8px 16px; font-size: 12px; border-radius: 20px; }
+
+.app-header {
+  background: linear-gradient(90deg, var(--teal) 0%, var(--teal-dark) 100%);
+  border-bottom: 2px solid var(--teal-deep); display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px; color: var(--white); position: sticky; top: 0; z-index: 50;
+  box-shadow: 0 4px 20px rgba(53,122,112,0.25);
+}
+.card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px;
+  margin-bottom: 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.03); border-top: 4px solid var(--teal);
+}
+
+.mobile-bottom-nav {
+  position: fixed; bottom: 0; left: 0; right: 0; background: var(--white); border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)) 4px;
+  z-index: 200; box-shadow: 0 -4px 20px rgba(0,0,0,0.08);
+}
+.nav-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; background: none; border: none;
+  color: var(--muted); font-size: 10px; font-weight: 600; gap: 3px; cursor: pointer; padding: 4px 0;
+}
+.nav-item.active { color: var(--teal-dark); font-weight: 700; }
+.nav-item .icon { font-size: 20px; }
+
+.drawer-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 300; backdrop-filter: blur(4px);
+}
+.drawer {
+  position: fixed; bottom: 0; left: 0; right: 0; background: var(--white); border-radius: 24px 24px 0 0;
+  z-index: 301; max-height: 85vh; overflow-y: auto; padding: 16px;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom)); box-shadow: -10px 0 40px rgba(0,0,0,0.2);
+}
+.drawer-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px;
+}
+.drawer-item {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px;
+  background: var(--bg); border-radius: 12px; cursor: pointer; text-align: center; border: 1px solid var(--border);
+  font-family: 'Montserrat', sans-serif; font-size: 11px; font-weight: 700; color: var(--text);
+}
+.drawer-item.active { background: var(--teal-light); border-color: var(--teal); color: var(--teal-dark); }
+.drawer-item .icon { font-size: 24px; }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 480px; }
+table th, table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
+table th { color: var(--teal-dark); font-weight: 700; font-size: 11px; text-transform: uppercase; background: var(--teal-light); white-space: nowrap; }
+
+#notifArea {
+  position: fixed; top: 75px; right: 16px; left: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+}
+.notif {
+  background: var(--white); padding: 14px 18px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+  font-size: 13px; border-left: 6px solid var(--teal); pointer-events: auto;
+}
+
+[x-cloak] { display: none !important; }
+</style>
+</head>
+<body x-data="fullBptApp()" x-init="initApp()">
+
+    <div id="notifArea">
+        <template x-for="n in notifications" :key="n.id">
+            <div class="notif" :style="n.type === 'success' ? 'border-left-color:var(--success)' : n.type === 'danger' ? 'border-left-color:var(--danger)' : ''">
+                <div style="font-weight:800; font-size:12px; text-transform:uppercase; margin-bottom:2px;" x-text="n.title"></div>
+                <div x-text="n.text"></div>
+            </div>
+        </template>
+    </div>
+
+    <!-- 1. Экран входа -->
+    <div x-show="screen === 'entry'" class="login-wrap">
+        <div class="login-card">
+            <h1 style="font-size:26px; font-weight:900; color:var(--teal-dark); text-transform:uppercase; margin-bottom:6px;">
+                Финал БПТ <span style="color:var(--crimson);">Платформа</span>
+            </h1>
+            <p style="color:var(--muted); margin-bottom:24px; font-size:13px;">Полная симуляция турнира: корпорации, проекты, интервью, банк и горадминистрация</p>
+            
+            <div style="margin-bottom:16px;">
+                <label style="display:block; font-weight:700; font-size:11px; text-transform:uppercase; color:var(--teal-deep); margin-bottom:6px;">Код сессии</label>
+                <input type="text" x-model="sessionCode" maxlength="5" placeholder="48291" style="width:100%; padding:14px; background:var(--bg); border:2px solid var(--border); border-radius:12px; font-size:22px; font-weight:800; letter-spacing:4px; text-align:center; outline:none;" @input="sessionCode = sessionCode.replace(/\D/g,'').slice(0,5)">
+            </div>
+            
+            <template x-if="entryError">
+                <p style="color:var(--danger); font-size:12px; font-weight:600; margin-bottom:14px;" x-text="entryError"></p>
+            </template>
+            
+            <button type="button" class="btn btn-primary" style="width:100%; padding:14px; font-size:15px; border-radius:14px;" @click="joinLobby()">
+                Войти в лобби &rarr;
+            </button>
+
+            <button type="button" class="btn btn-secondary" style="width:100%; margin-top:10px; padding:12px; font-size:13px; border-radius:12px;" @click="quickStart()">
+                ⚡ Быстрый вход (Полная версия)
+            </button>
+        </div>
+    </div>
+
+    <!-- 2. Экран выбора команды (Choice) -->
+    <div x-show="screen === 'choice'" x-cloak class="min-h-screen flex flex-col pb-20">
+        <header class="app-header">
+            <span style="font-family:'Montserrat',sans-serif; font-weight:900; font-size:16px;">БПТ Лобби</span>
+            <button type="button" class="btn btn-secondary btn-sm" @click="screen = 'entry'">Назад</button>
+        </header>
+        <div style="max-width:500px; width:100%; margin:30px auto; padding:0 16px;" class="space-y-4">
+            <div class="card text-center">
+                <h2 style="font-size:22px; color:var(--teal-dark); margin-bottom:4px;">Настройка команды</h2>
+                <p style="color:var(--muted); font-size:13px;">Сессия № <b x-text="sessionCode"></b></p>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+                <div class="card" style="cursor:pointer; text-align:left; border:2px solid var(--teal);" @click="screen = 'create-team'">
+                    <div style="font-size:24px; margin-bottom:8px;">👑</div>
+                    <h3 style="color:var(--teal-dark); font-size:15px; margin-bottom:2px;">Создать</h3>
+                    <p style="color:var(--muted); font-size:11px;">Стать капитаном</p>
+                </div>
+                <div class="card" style="cursor:pointer; text-align:left;" @click="screen = 'join-team'">
+                    <div style="font-size:24px; margin-bottom:8px;">🤝</div>
+                    <h3 style="color:var(--teal-dark); font-size:15px; margin-bottom:2px;">Войти</h3>
+                    <p style="color:var(--muted); font-size:11px;">По коду команды</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. Экран создания команды -->
+    <div x-show="screen === 'create-team'" x-cloak class="min-h-screen flex flex-col pb-20">
+        <header class="app-header">
+            <span style="font-family:'Montserrat',sans-serif; font-weight:900; font-size:16px;">Создание команды</span>
+            <button type="button" class="btn btn-secondary btn-sm" @click="screen = 'choice'">Назад</button>
+        </header>
+        <div style="max-width:440px; width:100%; margin:30px auto; padding:0 16px;">
+            <div class="card space-y-3">
+                <div>
+                    <label style="display:block; font-weight:700; font-size:11px; color:var(--muted); margin-bottom:4px;">Название команды</label>
+                    <input type="text" x-model="teamName" placeholder="Новаторы" style="width:100%; padding:12px; border:1px solid var(--border); border-radius:10px; font-size:14px; font-weight:700; outline:none;">
+                </div>
+                <div>
+                    <label style="display:block; font-weight:700; font-size:11px; color:var(--muted); margin-bottom:4px;">Ваше имя</label>
+                    <input type="text" x-model="playerName" placeholder="Иван" style="width:100%; padding:12px; border:1px solid var(--border); border-radius:10px; font-size:14px; font-weight:700; outline:none;">
+                </div>
+                <button type="button" class="btn btn-primary" style="width:100%; margin-top:6px; padding:12px;" @click="submitCreateTeam()">Создать и войти</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Экран присоединения -->
+    <div x-show="screen === 'join-team'" x-cloak class="min-h-screen flex flex-col pb-20">
+        <header class="app-header">
+            <span style="font-family:'Montserrat',sans-serif; font-weight:900; font-size:16px;">Присоединение</span>
+            <button type="button" class="btn btn-secondary btn-sm" @click="screen = 'choice'">Назад</button>
+        </header>
+        <div style="max-width:440px; width:100%; margin:30px auto; padding:0 16px;">
+            <div class="card space-y-3">
+                <div>
+                    <label style="display:block; font-weight:700; font-size:11px; color:var(--muted); margin-bottom:4px;">Ваше имя</label>
+                    <input type="text" x-model="playerName" placeholder="Алексей" style="width:100%; padding:12px; border:1px solid var(--border); border-radius:10px; font-size:14px; font-weight:700; outline:none;">
+                </div>
+                <div>
+                    <label style="display:block; font-weight:700; font-size:11px; color:var(--muted); margin-bottom:4px;">Код команды</label>
+                    <input type="text" x-model="joinCode" placeholder="TEAM1" style="width:100%; padding:12px; border:1px solid var(--border); border-radius:10px; font-size:14px; font-weight:700; text-transform:uppercase; outline:none;">
+                </div>
+                <button type="button" class="btn btn-primary" style="width:100%; margin-top:6px; padding:12px;" @click="submitJoinTeam()">Присоединиться</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5. Главный игровой экран со ВСЕМИ вкладками и нижней панелью -->
+    <div x-show="screen === 'game'" x-cloak class="min-h-screen flex flex-col pb-24">
+        <header class="app-header">
+            <div>
+                <span style="font-family:'Montserrat',sans-serif; font-weight:900; font-size:15px;" x-text="teamName"></span>
+                <span style="display:block; font-size:10px; opacity:0.85;" x-text="'Квартал ' + quarter + ' · ' + activePageName"></span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+                <div style="background:rgba(255,255,255,0.2); padding:4px 8px; border-radius:8px; font-size:12px; font-weight:800;" x-text="(money/1000).toFixed(0) + ' тыс ₽'"></div>
+                <button type="button" class="btn btn-secondary btn-sm" @click="drawerOpen = true" style="padding:6px 12px; font-size:13px; background:var(--white); color:var(--teal-dark);">☰ Меню</button>
+            </div>
+        </header>
+
+        <!-- Выдвижное мобильное меню (Drawer) со всеми вкладками DeepSeek шаблона -->
+        <div x-show="drawerOpen" x-cloak class="drawer-overlay" @click="drawerOpen = false"></div>
+        <div x-show="drawerOpen" x-cloak class="drawer">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <h3 style="color:var(--teal-dark); font-size:15px;">Полное меню платформы</h3>
+                <button type="button" @click="drawerOpen = false" style="background:none; border:none; font-size:18px; font-weight:bold; cursor:pointer;">✕</button>
+            </div>
+            <div class="drawer-grid" @click="drawerOpen = false">
+                <div class="drawer-item" :class="page === 'dashboard' ? 'active' : ''" @click="page = 'dashboard'"><span class="icon">🏠</span>Главная</div>
+                <div class="drawer-item" :class="page === 'corporations' ? 'active' : ''" @click="page = 'corporations'"><span class="icon">🏢</span>Корпорации</div>
+                <div class="drawer-item" :class="page === 'interviews' ? 'active' : ''" @click="page = 'interviews'"><span class="icon">💼</span>Интервью</div>
+                <div class="drawer-item" :class="page === 'supply' ? 'active' : ''" @click="page = 'supply'"><span class="icon">📦</span>Поставки</div>
+                <div class="drawer-item" :class="page === 'events' ? 'active' : ''" @click="page = 'events'"><span class="icon">🏆</span>События</div>
+                <div class="drawer-item" :class="page === 'bank' ? 'active' : ''" @click="page = 'bank'"><span class="icon">🏦</span>Банк</div>
+                <div class="drawer-item" :class="page === 'projects' ? 'active' : ''" @click="page = 'projects'"><span class="icon">📋</span>Проекты</div>
+                <div class="drawer-item" :class="page === 'map' ? 'active' : ''" @click="page = 'map'"><span class="icon">🗺️</span>Карта города</div>
+                <div class="drawer-item" :class="page === 'admin' ? 'active' : ''" @click="page = 'admin'"><span class="icon">👑</span>Админ</div>
+            </div>
+            <button type="button" class="btn btn-outline" style="width:100%; margin-top:16px;" @click="screen = 'entry'; drawerOpen = false;">Сменить сессию / Выйти</button>
+        </div>
+
+        <main style="padding:16px;" class="space-y-4">
+
+            <!-- 1. DASHBOARD -->
+            <div x-show="page === 'dashboard'" class="space-y-4">
+                <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+                    <div class="card" style="padding:12px; text-align:center;">
+                        <p style="color:var(--muted); font-size:10px; font-weight:700;">БЮДЖЕТ</p>
+                        <p style="font-family:'Montserrat',sans-serif; font-size:14px; font-weight:900; color:var(--teal-dark); margin-top:2px;" x-text="(money/1000).toFixed(0) + ' тыс'"></p>
+                    </div>
+                    <div class="card" style="padding:12px; text-align:center;">
+                        <p style="color:var(--muted); font-size:10px; font-weight:700;">РЕЙТИНГ</p>
+                        <p style="font-family:'Montserrat',sans-serif; font-size:14px; font-weight:900; color:var(--crimson); margin-top:2px;" x-text="score"></p>
+                    </div>
+                    <div class="card" style="padding:12px; text-align:center;">
+                        <p style="color:var(--muted); font-size:10px; font-weight:700;">РАБОТНИКИ</p>
+                        <p style="font-family:'Montserrat',sans-serif; font-size:14px; font-weight:900; color:var(--warning); margin-top:2px;" x-text="workers"></p>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <div>
+                            <h3 style="font-size:14px; color:var(--teal-dark); margin-bottom:2px;">Игровой квартал</h3>
+                            <p style="color:var(--muted); font-size:11px;">Переход квартала начисляет доход предприятиям.</p>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-sm" @click="nextQuarter()">⏩ Квартал</button>
+                    </div>
+                </div>
+
+                <div class="card space-y-3">
+                    <h3 style="font-size:14px; color:var(--teal-dark);">Быстрые разделы</h3>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                        <button type="button" class="btn btn-secondary btn-sm" @click="page = 'corporations'">🏢 Корпорации</button>
+                        <button type="button" class="btn btn-secondary btn-sm" @click="page = 'interviews'">💼 Интервью</button>
+                        <button type="button" class="btn btn-secondary btn-sm" @click="page = 'projects'">📋 Проекты</button>
+                        <button type="button" class="btn btn-secondary btn-sm" @click="page = 'map'">🗺️ Карта</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. CORPORATIONS -->
+            <div x-show="page === 'corporations'" class="space-y-4" x-cloak>
+                <div class="card">
+                    <h3 style="font-size:15px; color:var(--teal-dark); margin-bottom:12px;">Корпорации сессии</h3>
+                    <div class="space-y-3">
+                        <template x-for="c in corporationsList">
+                            <div style="background:var(--panel2); padding:12px; border-radius:10px;" class="space-y-1">
+                                <div style="display:flex; justify-content:space-between; align-items:center;">
+                                    <h4 style="font-weight:700; font-size:13px;" x-text="c.name"></h4>
+                                    <span style="font-size:12px; font-weight:800; color:var(--teal-dark);" x-text="(c.money/1000).toFixed(0) + ' тыс ₽'"></span>
+                                </div>
+                                <p style="font-size:11px; color:var(--muted);" x-text="'Участники: ' + c.members.join(', ')"></p>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. INTERVIEWS -->
+            <div x-show="page === 'interviews'" class="space-y-4" x-cloak>
+                <div class="card space-y-3">
+                    <h3 style="font-size:15px; color:var(--teal-dark);">Интервью и экспертиза</h3>
+                    <div class="space-y-3">
+                        <template x-for="item in interviewsList">
+                            <div style="background:var(--panel2); padding:12px; border-radius:10px; border-left:4px solid var(--teal);" class="space-y-2">
+                                <div style="display:flex; justify-content:space-between; align-items:start;">
+                                    <h4 style="font-weight:700; font-size:13px;" x-text="item.title"></h4>
+                                    <span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px;" :style="item.passed ? 'background:#e8f5e9; color:var(--success);' : 'background:#fff3e0; color:var(--warning);'" x-text="item.passed ? 'Пройдено' : 'Ожидание'"></span>
+                                </div>
+                                <p style="font-size:11px; color:var(--muted);" x-text="item.desc"></p>
+                                <button type="button" class="btn btn-secondary btn-sm w-full" @click="passInterview(item)" x-text="item.passed ? 'Пройти повторно' : 'Пройти интервью'"></button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. SUPPLY -->
+            <div x-show="page === 'supply'" class="space-y-4" x-cloak>
+                <div class="card space-y-3">
+                    <h3 style="font-size:15px; color:var(--teal-dark);">Рынок сырья и поставок</h3>
+                    <div class="space-y-2">
+                        <template x-for="s in supplyOffers">
+                            <div style="background:var(--panel2); padding:10px; border-radius:10px; display:flex; justify-content:space-between; align-items:center;">
+                                <div>
+                                    <p style="font-weight:700; font-size:13px;" x-text="s.title"></p>
+                                    <p style="font-size:11px; color:var(--muted);" x-text="s.price.toLocaleString() + ' ₽ · ' + s.volume"></p>
+                                </div>
+                                <button type="button" class="btn btn-sm" :class="s.contracted ? 'btn-secondary' : 'btn-primary'" @click="buySupply(s)" x-text="s.contracted ? '✓ Контракт' : 'Заключить'"></button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. EVENTS -->
+            <div x-show="page === 'events'" class="space-y-4" x-cloak>
+                <div class="card space-y-3">
+                    <h3 style="font-size:15px; color:var(--teal-dark);">Городские тендеры и гранты</h3>
+                    <div class="space-y-3">
+                        <template x-for="ev in gameEvents">
+                            <div style="background:var(--panel2); padding:12px; border-radius:10px;" class="space-y-2">
+                                <div style="display:flex; justify-content:space-between; align-items:start;">
+                                    <p style="font-weight:700; font-size:13px;" x-text="ev.title"></p>
+                                    <span style="font-size:10px; font-weight:800; background:var(--teal-light); color:var(--teal-dark); padding:2px 6px; border-radius:6px;" x-text="ev.reward"></span>
+                                </div>
+                                <p style="font-size:11px; color:var(--muted);" x-text="ev.desc"></p>
+                                <button type="button" class="btn btn-sm w-full" :class="ev.participated ? 'btn-secondary' : 'btn-primary'" @click="participateEvent(ev)" x-text="ev.participated ? 'Участие подтверждено' : 'Участвовать'"></button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 6. BANK -->
+            <div x-show="page === 'bank'" class="space-y-4" x-cloak>
+                <div class="card space-y-3">
+                    <h3 style="font-size:15px; color:var(--teal-dark);">Городской банк</h3>
+                    <div style="background:var(--panel2); padding:12px; border-radius:10px;" class="space-y-2">
+                        <p style="font-weight:700; font-size:13px;">Бизнес-кредит на развитие</p>
+                        <p style="font-size:11px; color:var(--muted);">Сумма: 500 000 ₽ · Ставка: 12% годовых</p>
+                        <button type="button" class="btn btn-primary btn-sm w-full" @click="takeLoan()" x-text="loanActive ? 'Кредит активен' : 'Взять кредит (500к)'"></button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 7. PROJECTS -->
+            <div x-show="page === 'projects'" class="space-y-4" x-cloak>
+                <div class="card space-y-3">
+                    <h3 style="font-size:15px; color:var(--teal-dark);">Проекты корпорации</h3>
+                    <p style="font-size:12px; color:var(--muted);">Создавайте и реализуйте городские инициативы.</p>
+                    <button type="button" class="btn btn-primary btn-sm w-full" @click="createProject()">+ Создать проект</button>
+                    <div class="space-y-2 mt-2">
+                        <template x-for="p in projectsList">
+                            <div style="background:var(--panel2); padding:10px; border-radius:10px;">
+                                <p style="font-weight:700; font-size:13px;" x-text="p.title"></p>
+                                <p style="font-size:11px; color:var(--muted);" x-text="'Бюджет: ' + p.budget.toLocaleString() + ' ₽ · Статус: ' + p.status"></p>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 8. MAP -->
+            <div x-show="page === 'map'" class="space-y-4" x-cloak>
+                <div class="card space-y-3">
+                    <h3 style="font-size:15px; color:var(--teal-dark);">Карта городских участков</h3>
+                    <div class="space-y-2">
+                        <template x-for="b in buildings">
+                            <div style="background:var(--panel2); padding:12px; border-radius:10px; display:flex; justify-content:space-between; align-items:center;">
+                                <div>
+                                    <p style="font-weight:700; font-size:13px;" x-text="b.name"></p>
+                                    <p style="font-size:11px; color:var(--muted);" x-text="'+' + b.income.toLocaleString() + ' ₽/кв. · Уровень: ' + b.level"></p>
+                                </div>
+                                <button type="button" class="btn btn-secondary btn-sm" @click="upgradeBuilding(b)">Улучшить (<span x-text="(b.cost/1000).toFixed(0)"></span>к)</button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 9. ADMIN -->
+            <div x-show="page === 'admin'" class="space-y-4" x-cloak>
+                <div class="card space-y-3">
+                    <h3 style="font-size:15px; color:var(--crimson);">Панель организатора турнира</h3>
+                    <p style="font-size:12px; color:var(--muted);">Управление сессией и сброс симуляции.</p>
+                    <button type="button" class="btn btn-outline btn-sm w-full" @click="notify('Рассылка', 'Объявление отправлено всем участникам!', 'success')">📢 Отправить объявление</button>
+                    <button type="button" class="btn btn-secondary btn-sm w-full" @click="quarter = 1; money = 2500000; score = 120; notify('Сброс', 'Игра сброшена', 'success')">🔄 Сбросить игру</button>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- Нижняя мобильная панель навигации (5 иконок для быстрого доступа) -->
+        <nav class="mobile-bottom-nav">
+            <button type="button" class="nav-item" :class="page === 'dashboard' ? 'active' : ''" @click="page = 'dashboard'">
+                <span class="icon">🏠</span>
+                <span>Главная</span>
+            </button>
+            <button type="button" class="nav-item" :class="page === 'corporations' ? 'active' : ''" @click="page = 'corporations'">
+                <span class="icon">🏢</span>
+                <span>Корп.</span>
+            </button>
+            <button type="button" class="nav-item" :class="page === 'supply' ? 'active' : ''" @click="page = 'supply'">
+                <span class="icon">📦</span>
+                <span>Поставки</span>
+            </button>
+            <button type="button" class="nav-item" :class="page === 'bank' ? 'active' : ''" @click="page = 'bank'">
+                <span class="icon">🏦</span>
+                <span>Банк</span>
+            </button>
+            <button type="button" class="nav-item" @click="drawerOpen = true">
+                <span class="icon">☰</span>
+                <span>Меню</span>
+            </button>
+        </nav>
+    </div>
+
+    <script>
+        function bptApp() {
+            return {
+                screen: 'entry',
+                page: 'dashboard',
+                drawerOpen: false,
+                sessionCode: '48291',
+                entryError: '',
+                teamName: 'Новаторы',
+                playerName: 'Иван',
+                joinCode: '',
+                quarter: 1,
+                money: 2500000,
+                score: 120,
+                workers: 24,
+                loanActive: false,
+                get activePageName() {
+                    const names = {
+                        dashboard: 'Главная',
+                        corporations: 'Корпорации',
+                        interviews: 'Интервью',
+                        supply: 'Поставки',
+                        events: 'События',
+                        bank: 'Банк',
+                        projects: 'Проекты',
+                        map: 'Карта города',
+                        admin: 'Админ'
+                    };
+                    return names[this.page] || 'Раздел';
+                },
+                notifications: [],
+                notify(title, text, type='success') {
+                    const id = Date.now();
+                    this.notifications.push({ id, title, text, type });
+                    setTimeout(() => {
+                        this.notifications = this.notifications.filter(n => n.id !== id);
+                    }, 3500);
+                },
+                corporationsList: [
+                    { code: 'TEAM1', name: 'КиберСтрой', money: 2850000, members: ['Анна', 'Максим'] },
+                    { code: 'TEAM2', name: 'ЭнергоСфера', money: 2400000, members: ['Игорь'] },
+                    { code: 'TEAM3', name: 'ТехноПром', money: 3100000, members: ['Ольга', 'Дмитрий'] },
+                    { code: 'TEAM4', name: 'Новаторы (Вы)', money: 2500000, members: ['Иван (Капитан)', 'Алексей'] }
+                ],
+                interviewsList: [
+                    { id: 1, title: 'Интервью с инвестором Сибири', desc: 'Защита бизнес-плана по модернизации.', passed: true },
+                    { id: 2, title: 'Аудит финансовой устойчивости', desc: 'Проверка бухгалтерии за 1 квартал.', passed: false },
+                    { id: 3, title: 'Экспертная сессия по патентам', desc: 'Презентация инновационных разработок.', passed: false }
+                ],
+                buildings: [
+                    { id: 1, name: 'Лесокомбинат', income: 150000, level: 1, cost: 300000 },
+                    { id: 2, name: 'Металлургический завод', income: 350000, level: 1, cost: 700000 },
+                    { id: 3, name: 'Жилой квартал', income: 200000, level: 1, cost: 450000 }
+                ],
+                supplyOffers: [
+                    { id: 1, title: 'Лесоматериалы (50т)', price: 120000, volume: '50 т', contracted: false },
+                    { id: 2, title: 'Уголь для ТЭЦ (100т)', price: 240000, volume: '100 т', contracted: false },
+                    { id: 3, title: 'Электроника и чипы', price: 450000, volume: '25 модулей', contracted: false }
+                ],
+                gameEvents: [
+                    { id: 1, title: 'Тендер на застройку набережной', reward: '+ 1 000 000 ₽', desc: 'Благоустройство городской инфраструктуры.', participated: false },
+                    { id: 2, title: 'Грант на научные патенты', reward: '+ 500 000 ₽', desc: 'Поддержка технологических инноваций.', participated: false }
+                ],
+                projectsList: [
+                    { id: 1, title: 'Модернизация городской котельной', budget: 400000, status: 'В работе' }
+                ],
+                joinLobby() {
+                    const code = this.sessionCode.trim();
+                    if (code.length !== 5) {
+                        this.entryError = 'Введите ровно 5 цифр кода сессии';
+                        return;
+                    }
+                    this.entryError = '';
+                    this.screen = 'choice';
+                },
+                quickStart() {
+                    this.sessionCode = '48291';
+                    this.screen = 'game';
+                    this.notify('Вход выполнен', 'Добро пожаловать в симулятор БПТ!', 'success');
+                },
+                submitCreateTeam() {
+                    if (!this.teamName.trim() || !this.playerName.trim()) {
+                        alert('Заполните название и имя');
+                        return;
+                    }
+                    this.screen = 'game';
+                    this.notify('Команда создана', 'Вы стали капитаном команды ' + this.teamName, 'success');
+                },
+                submitJoinTeam() {
+                    if (!this.playerName.trim() || !this.joinCode.trim()) {
+                        alert('Укажите имя и код');
+                        return;
+                    }
+                    this.screen = 'game';
+                    this.notify('Успешно', 'Вы присоединились к команде', 'success');
+                },
+                nextQuarter() {
+                    this.quarter++;
+                    const inc = this.buildings.reduce((sum, b) => sum + b.income, 0);
+                    this.money += inc;
+                    this.score += 15;
+                    this.notify('Квартал ' + (this.quarter - 1) + ' завершён', 'Доход: +' + inc.toLocaleString() + ' ₽', 'success');
+                },
+                upgradeBuilding(b) {
+                    if (this.money >= b.cost) {
+                        this.money -= b.cost;
+                        b.level++;
+                        b.income += 50000;
+                        b.cost = Math.round(b.cost * 1.3);
+                        this.score += 25;
+                    } else {
+                        alert('Недостаточно средств!');
+                    }
+                },
+                buySupply(s) {
+                    if (this.money >= s.price) {
+                        this.money -= s.price;
+                        s.contracted = true;
+                        this.score += 10;
+                    } else {
+                        alert('Недостаточно средств!');
+                    }
+                },
+                participateEvent(ev) {
+                    if (!ev.participated) {
+                        ev.participated = true;
+                        this.money += 750000;
+                        this.score += 40;
+                        this.notify('Тендер', 'Грант +750 000 ₽ зачислен!', 'success');
+                    }
+                },
+                takeLoan() {
+                    if (!this.loanActive) {
+                        this.loanActive = true;
+                        this.money += 500000;
+                        this.notify('Кредит', '500 000 ₽ зачислено на счёт', 'success');
+                    } else {
+                        alert('Кредит уже оформлен.');
+                    }
+                },
+                passInterview(item) {
+                    item.passed = true;
+                    this.score += 30;
+                    this.money += 200000;
+                    this.notify('Интервью', 'Успешно пройдено! Премия +200 000 ₽', 'success');
+                },
+                createProject() {
+                    const title = prompt('Введите название нового проекта:');
+                    if (title && title.trim()) {
+                        this.projectsList.push({ id: Date.now(), title: title.trim(), budget: 250000, status: 'Запущен' });
+                        this.score += 20;
+                        this.notify('Проект', 'Новый проект успешно создан!', 'success');
+                    }
+                }
+            }
+        }
+    </script>
+</body>
+</html>

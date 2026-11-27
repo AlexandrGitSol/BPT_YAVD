@@ -1,0 +1,13 @@
+.lobby-mark { display: inline-flex; flex: none; align-items: center; max-width: 100%; }
+.lobby-mark-image { display: block; width: auto; max-width: 100%; height: 30px; object-fit: contain; }
+.lobby-mark-stacked { justify-content: center; }
+.lobby-mark-stacked .lobby-mark-image { height: 55px; }
+.station-header-brand .lobby-mark-image { height: 72px; }
+@media (max-height: 720px) {
+  .lobby-mark-image { height: 27px; }
+  .lobby-mark-stacked .lobby-mark-image { height: 48px; }
+}
+@media (max-height: 600px) {
+  .lobby-mark-image { height: 24px; }
+  .lobby-mark-stacked .lobby-mark-image { height: 40px; }
+}
