@@ -855,6 +855,80 @@ export class PlatformService {
     };
   }
 
+  // ================= ГОРОДСКИЕ ТЕНДЕРЫ (100 из документа) =================
+
+  async cityTenders(token: string) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["ADMINISTRATION_ADMIN", "SUPERADMIN"]);
+    const [catalog, bids] = await Promise.all([
+      this.db.cityTenderCatalog.findMany({ where: { active: true }, orderBy: { number: "asc" } }),
+      this.db.tenderBid.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 300 }),
+    ]);
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    const takenCatalogIds = new Set(bids.filter((bid) => bid.status === "APPROVED").map((bid) => bid.catalogId));
+    const myBids = actor.role === "PLAYER" ? bids.filter((bid) => bid.teamId === actor.teamId) : bids;
+    return {
+      catalog: catalog.map((item) => ({
+        ...item,
+        taken: takenCatalogIds.has(item.id),
+        bidsCount: bids.filter((bid) => bid.catalogId === item.id).length,
+        myBid: actor.role === "PLAYER" ? bids.find((bid) => bid.catalogId === item.id && bid.teamId === actor.teamId) ?? null : null,
+      })),
+      bids: myBids.map((item) => ({
+        ...item,
+        createdAt: item.createdAt.toISOString(),
+        decidedAt: item.decidedAt?.toISOString() ?? null,
+        teamName: byTeam.get(item.teamId) ?? "—",
+        catalog: catalog.find((entry) => entry.id === item.catalogId) ?? null,
+      })),
+    };
+  }
+
+  async submitTenderBid(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER"]);
+    await this.ensureOpen(actor);
+    const team = await this.team(actor);
+    const catalogId = this.id(input.catalogId, "тендер");
+    const solution = this.text(input.solution, "решение по тендеру", 4000);
+    const key = this.id(input.idempotencyKey, "ключ операции");
+    const catalog = await this.db.cityTenderCatalog.findUnique({ where: { id: catalogId } });
+    if (!catalog || !catalog.active) throw new NotFoundException("Тендер не найден");
+    const taken = await this.db.tenderBid.findFirst({ where: { sessionId: actor.sessionId, catalogId, status: "APPROVED" } });
+    if (taken) throw new ConflictException("Этот тендер уже выигран другой компанией");
+    const duplicate = await this.db.tenderBid.findFirst({ where: { sessionId: actor.sessionId, catalogId, teamId: team.id, status: { in: ["PENDING", "APPROVED"] } } });
+    if (duplicate) throw new ConflictException("Заявка по этому тендеру уже подана");
+    const bid = await this.db.tenderBid.create({ data: { sessionId: actor.sessionId, catalogId, teamId: team.id, solution, idempotencyKey: key } });
+    await this.notify(actor.sessionId, "Заявка на тендер", team.name + ": №" + catalog.number + " " + catalog.title, null, "ADMINISTRATION");
+    await this.publish(actor.sessionId);
+    return { id: bid.id, status: bid.status, budget: catalog.budget };
+  }
+
+  async decideTenderBid(token: string, id: string, input: Json) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["ADMINISTRATION_ADMIN", "SUPERADMIN"]);
+    const bidId = this.id(id, "идентификатор заявки");
+    const decision = normalizeDecision(input.decision, ["APPROVE", "REJECT"]);
+    const note = this.optionalText(input.note, 500);
+    const result = await this.db.$transaction(async (tx) => {
+      const bid = await tx.tenderBid.findFirst({ where: { id: bidId, sessionId: actor.sessionId }, include: { catalog: true } });
+      if (!bid) throw new NotFoundException("Заявка не найдена");
+      if (bid.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
+      if (decision === "REJECT") {
+        await tx.tenderBid.update({ where: { id: bid.id }, data: { status: "REJECTED", reviewerNote: note, decidedAt: new Date(), decidedBy: actor.id } });
+        return { status: "REJECTED", payout: 0 };
+      }
+      // Правило из документа: один тендер может выиграть только одна компания.
+      const winner = await tx.tenderBid.findFirst({ where: { sessionId: actor.sessionId, catalogId: bid.catalogId, status: "APPROVED" } });
+      if (winner) throw new ConflictException("Тендер уже выигран другой компанией");
+      const payout = bid.catalog.budget;
+      await tx.tenderBid.update({ where: { id: bid.id }, data: { status: "APPROVED", payout, reviewerNote: note, decidedAt: new Date(), decidedBy: actor.id } });
+      await this.move(tx, actor.sessionId, bid.teamId, payout, "CITY_TENDER_PAYOUT", "bid:" + bid.id, actor.id);
+      return { status: "APPROVED", payout };
+    });
+    await this.notify(actor.sessionId, result.status === "APPROVED" ? "Тендер выигран" : "Заявка отклонена", note || "Решение администрации", null, "ADMINISTRATION");
+    await this.publish(actor.sessionId);
+    return result;
+  }
+
   // ---------- сервисные коды ----------
 
 

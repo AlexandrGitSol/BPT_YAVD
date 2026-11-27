@@ -18,6 +18,23 @@ export class PlatformController {
     return value as Json;
   }
 
+  // ---------- городские тендеры и реестр служб ----------
+
+  @Get("city-tenders")
+  cityTenders(@Headers("authorization") authorization?: string) {
+    return this.platform.cityTenders(this.token(authorization));
+  }
+
+  @Post("city-tenders/bids")
+  submitTenderBid(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.submitTenderBid(this.token(authorization), this.body(body));
+  }
+
+  @Post("city-tenders/bids/:id/decide")
+  decideTenderBid(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: unknown) {
+    return this.platform.decideTenderBid(this.token(authorization), id, this.body(body));
+  }
+
   // ---------- наука ----------
 
   @Get("platform/science")

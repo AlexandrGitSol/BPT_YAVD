@@ -36,7 +36,10 @@
     "codes": "node --env-file=.env scripts/show-codes.mjs",
     "test:platform": "node scripts/test-platform.mjs",
     "db:reset-sessions": "node --env-file=.env scripts/reset-sessions.mjs",
-    "codes:admin": "node --env-file=.env scripts/show-codes.mjs admin"
+    "codes:admin": "node --env-file=.env scripts/show-codes.mjs admin",
+    "data:import": "node scripts/import-google-data.mjs",
+    "data:seed": "node --env-file=.env scripts/seed-google-data.mjs",
+    "test:tenders": "node scripts/test-city-tenders.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

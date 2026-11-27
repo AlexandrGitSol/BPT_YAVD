@@ -16,8 +16,9 @@ type ServiceRole =
   | "CITYBUILD_ADMIN" | "INSPECTOR" | "SERVICE" | "FINANCE";
 
 type TabKey =
-  | "bank" | "projects" | "career" | "media" | "shop" | "map"
-  | "science" | "inspections" | "appeals" | "investments" | "achievements" | "notifications" | "codes";
+  | "bank" | "tenders" | "projects" | "career" | "media" | "shop" | "map"
+  | "science" | "inspections" | "appeals" | "investments" | "achievements" | "staff"
+  | "notifications" | "codes";
 
 const SERVICE_LABELS: Record<ServiceRole, string> = {
   SUPERADMIN: "Супер-администратор",
@@ -39,6 +40,7 @@ const SERVICE_LABELS: Record<ServiceRole, string> = {
 
 const TABS: { key: TabKey; title: string; icon: typeof Wallet; serviceRoles: ServiceRole[]; player: boolean }[] = [
   { key: "bank", title: "Банк", icon: Landmark, serviceRoles: ["BANK_ADMIN", "SUPERADMIN", "FINANCE"], player: true },
+  { key: "tenders", title: "Тендеры", icon: Trophy, serviceRoles: ["ADMINISTRATION_ADMIN", "SUPERADMIN"], player: true },
   { key: "projects", title: "Проекты", icon: Building2, serviceRoles: ["ADMINISTRATION_ADMIN", "CITYBUILD_ADMIN", "SUPERADMIN"], player: true },
   { key: "career", title: "Карьера", icon: GraduationCap, serviceRoles: ["CAREER_ADMIN", "CAREER_HEAD", "SUPERADMIN"], player: true },
   { key: "media", title: "Медиа", icon: Newspaper, serviceRoles: ["MEDIA_ADMIN", "SMM", "SUPERADMIN"], player: true },
@@ -49,6 +51,7 @@ const TABS: { key: TabKey; title: string; icon: typeof Wallet; serviceRoles: Ser
   { key: "appeals", title: "Обращения", icon: Megaphone, serviceRoles: ["ADMINISTRATION_ADMIN", "SUPERADMIN"], player: true },
   { key: "investments", title: "Инвестиции", icon: Coins, serviceRoles: ["INVESTOR", "INVESTOR_ADMIN", "SUPERADMIN", "FINANCE"], player: true },
   { key: "achievements", title: "Достижения", icon: Trophy, serviceRoles: ["SUPERADMIN"], player: true },
+  { key: "staff", title: "Команда", icon: Users, serviceRoles: [], player: false },
   { key: "notifications", title: "Уведомления", icon: Activity, serviceRoles: [], player: true },
   { key: "codes", title: "Коды служб", icon: KeyRound, serviceRoles: [], player: false },
 ];
@@ -87,6 +90,17 @@ type AchievementsData = { items: { id: string; title: string; code: string; poin
 type CorporationRow = { id: string; name: string; balance: number; members: unknown[] };
 type DealRow = RowItem & { amount: number; returnPerCycle: number; cycles: number };
 type ServiceCodeRow = { serviceRole: ServiceRole; code: string; used: boolean; online: boolean };
+type TenderCatalogRow = {
+  id: string; number: number; category: string; title: string; budget: number;
+  difficulty: string; task: string; taken: boolean; bidsCount: number;
+  myBid: { id: string; status: string; solution: string } | null;
+};
+type TenderBidRow = {
+  id: string; status: string; payout: number; solution: string; teamName: string;
+  createdAt: string; reviewerNote: string | null;
+  catalog: { number: number; title: string; budget: number } | null;
+};
+type TenderData = { catalog: TenderCatalogRow[]; bids: TenderBidRow[] };
 type ScienceData = {
   patents: { id: string; teamName: string; name: string; industry: string; duration: number; coefficient: number; registeredQuarter: number; objectLabel: string | null }[];
   objectTypes: { code: string; label: string; category: string; incomePerCycle: number }[];
@@ -210,6 +224,7 @@ export function PlatformConsole() {
           {!access ? <Card><Empty>Войдите, чтобы открыть панель</Empty></Card> : (
             <>
               {tab === "bank" && <BankSection access={access} call={call} busy={busy} />}
+              {tab === "tenders" && <TendersSection access={access} call={call} busy={busy} />}
               {tab === "projects" && <ProjectsSection access={access} call={call} busy={busy} />}
               {tab === "career" && <CareerSection access={access} call={call} busy={busy} />}
               {tab === "media" && <MediaSection access={access} call={call} busy={busy} />}
@@ -371,6 +386,88 @@ function Transactions({ call }: { call: Call }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/* ---------------- Городские тендеры ---------------- */
+
+function TendersSection({ access, call, busy }: { access: Access; call: Call; busy: boolean }) {
+  const [data, setData] = useState<TenderData | null>(null);
+  const [category, setCategory] = useState("Все");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const isStaff = access.role !== "PLAYER";
+
+  const load = useCallback(() => call<TenderData>("/city-tenders").then(setData), [call]);
+  useEffect(() => { void load().catch(() => {}); }, [load]);
+
+  const categories = useMemo(() => ["Все", ...new Set((data?.catalog ?? []).map((item) => item.category))], [data]);
+  const visible = (data?.catalog ?? []).filter((item) => category === "Все" || item.category === category);
+  const pending = (data?.bids ?? []).filter((bid) => bid.status === "PENDING");
+
+  return (
+    <>
+      {isStaff && (
+        <Card>
+          <Title icon={Trophy} hint="Заявки компаний на городские тендеры">Заявки на проверке</Title>
+          <div className="space-y-2">
+            {!pending.length && <Empty>Заявок нет</Empty>}
+            {pending.map((bid) => (
+              <div key={bid.id} className="rounded-lg border border-[#eef5f4] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong className="text-sm">{bid.teamName}</strong>
+                  <span className="text-xs text-[#61759b]">№{bid.catalog?.number} {bid.catalog?.title} · {money(bid.catalog?.budget ?? 0)}</span>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-xs text-[#0b4a44]">{bid.solution}</p>
+                <div className="mt-2 flex gap-1">
+                  <Button disabled={busy} onClick={() => void call("/city-tenders/bids/" + bid.id + "/decide", { method: "POST", body: { decision: "APPROVE" } }).then(load).catch(() => {})}>Выплатить бюджет</Button>
+                  <Button tone="danger" disabled={busy} onClick={() => void call("/city-tenders/bids/" + bid.id + "/decide", { method: "POST", body: { decision: "REJECT" } }).then(load).catch(() => {})}>Отклонить</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <Card>
+        <Title icon={Trophy} hint="100 тендеров от Администрации города">Каталог тендеров</Title>
+        <select value={category} onChange={(event) => setCategory(event.target.value)} className="mb-3 h-9 w-full rounded-lg border border-[#d0e7e3] px-2 text-sm">
+          {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <div className="space-y-2">
+          {visible.map((item) => (
+            <div key={item.id} className="rounded-lg border border-[#eef5f4] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="text-sm">№{item.number} · {item.title}</strong>
+                <span className="rounded bg-[#eef5f4] px-2 py-0.5 text-xs font-bold">{money(item.budget)} · {item.difficulty}</span>
+              </div>
+              <p className="mt-1 text-xs text-[#61759b]">{item.task}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[#61759b]">{item.category}</span>
+                {item.taken && <span className="rounded bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">выигран</span>}
+                {!item.taken && item.bidsCount > 0 && <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-800">заявок: {item.bidsCount}</span>}
+                {item.myBid && <span className="rounded bg-[#eef5f4] px-2 py-0.5 font-bold">моя заявка: {item.myBid.status}</span>}
+              </div>
+              {access.role === "PLAYER" && !item.taken && !item.myBid && (
+                <div className="mt-2 space-y-2">
+                  <textarea
+                    value={drafts[item.id] ?? ""}
+                    onChange={(event) => setDrafts((current) => ({ ...current, [item.id]: event.target.value }))}
+                    placeholder="Опишите решение по тендеру"
+                    className="h-20 w-full rounded-lg border border-[#d0e7e3] p-2 text-xs outline-none focus:border-[#40a89c]"
+                  />
+                  <Button
+                    disabled={busy || (drafts[item.id] ?? "").trim().length < 10}
+                    onClick={() => void call("/city-tenders/bids", { method: "POST", body: { catalogId: item.id, solution: drafts[item.id], idempotencyKey: uuid() } }).then(() => { setDrafts((current) => ({ ...current, [item.id]: "" })); return load(); }).catch(() => {})}
+                  >
+                    Подать заявку
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+    </>
   );
 }
 
