@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity, BadgeCheck, Briefcase, Building2, Coins, GraduationCap, Handshake,
   KeyRound, Landmark, Map as MapIcon, Megaphone, Newspaper, RefreshCw, Send,
-  ShieldCheck, ShoppingCart, Trophy, Users, Wallet,
+  ShieldCheck, ShoppingCart, Sparkles, Trophy, Users, Wallet,
 } from "lucide-react";
 import { api, getAccess, clearAccess } from "../../lib/lobby-client";
 
@@ -17,7 +17,7 @@ type ServiceRole =
 
 type TabKey =
   | "bank" | "projects" | "career" | "media" | "shop" | "map"
-  | "inspections" | "appeals" | "investments" | "achievements" | "notifications" | "codes";
+  | "science" | "inspections" | "appeals" | "investments" | "achievements" | "notifications" | "codes";
 
 const SERVICE_LABELS: Record<ServiceRole, string> = {
   SUPERADMIN: "Супер-администратор",
@@ -44,6 +44,7 @@ const TABS: { key: TabKey; title: string; icon: typeof Wallet; serviceRoles: Ser
   { key: "media", title: "Медиа", icon: Newspaper, serviceRoles: ["MEDIA_ADMIN", "SMM", "SUPERADMIN"], player: true },
   { key: "shop", title: "Магазин", icon: ShoppingCart, serviceRoles: ["SHOP_ADMIN", "SUPERADMIN"], player: true },
   { key: "map", title: "Карта", icon: MapIcon, serviceRoles: ["CITYBUILD_ADMIN", "SUPERADMIN"], player: true },
+  { key: "science", title: "Наука", icon: Sparkles, serviceRoles: ["SCIENCE_ADMIN", "SUPERADMIN"], player: false },
   { key: "inspections", title: "Проверки", icon: ShieldCheck, serviceRoles: ["INSPECTOR", "SUPERADMIN"], player: false },
   { key: "appeals", title: "Обращения", icon: Megaphone, serviceRoles: ["ADMINISTRATION_ADMIN", "SUPERADMIN"], player: true },
   { key: "investments", title: "Инвестиции", icon: Coins, serviceRoles: ["INVESTOR", "INVESTOR_ADMIN", "SUPERADMIN", "FINANCE"], player: true },
@@ -86,6 +87,10 @@ type AchievementsData = { items: { id: string; title: string; code: string; poin
 type CorporationRow = { id: string; name: string; balance: number; members: unknown[] };
 type DealRow = RowItem & { amount: number; returnPerCycle: number; cycles: number };
 type ServiceCodeRow = { serviceRole: ServiceRole; code: string; used: boolean; online: boolean };
+type ScienceData = {
+  patents: { id: string; teamName: string; name: string; industry: string; duration: number; coefficient: number; registeredQuarter: number; objectLabel: string | null }[];
+  objectTypes: { code: string; label: string; category: string; incomePerCycle: number }[];
+};
 type TxRow = { id: string; teamName: string; operationType: string; amountSigned: number };
 type ProjectRow = RowItem & { title: string; teamName: string; budget: number };
 type MediaRequestRow = RowItem & { title: string; kind: string; price: number };
@@ -210,6 +215,7 @@ export function PlatformConsole() {
               {tab === "media" && <MediaSection access={access} call={call} busy={busy} />}
               {tab === "shop" && <ShopSection access={access} call={call} busy={busy} />}
               {tab === "map" && <MapSection access={access} call={call} busy={busy} />}
+              {tab === "science" && <ScienceSection call={call} />}
               {tab === "inspections" && <InspectionSection call={call} busy={busy} />}
               {tab === "appeals" && <AppealsSection access={access} call={call} busy={busy} />}
               {tab === "investments" && <InvestmentSection access={access} call={call} busy={busy} />}
@@ -712,6 +718,43 @@ function MapSection({ access, call, busy }: { access: Access; call: Call; busy: 
                 </span>
               )}
             </Row>
+          ))}
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/* ---------------- Наука ---------------- */
+
+function ScienceSection({ call }: { call: Call }) {
+  const [data, setData] = useState<ScienceData | null>(null);
+  const load = useCallback(() => call<ScienceData>("/platform/science").then(setData), [call]);
+  useEffect(() => { void load().catch(() => {}); }, [load]);
+
+  return (
+    <>
+      <Card>
+        <Title icon={Sparkles} hint="Патенты, зарегистрированные игротехом науки">Патенты</Title>
+        <div className="space-y-2">
+          {!data?.patents.length && <Empty>Патентов пока нет</Empty>}
+          {data?.patents.map((item) => (
+            <Row key={item.id}>
+              <span className="font-semibold">{item.name}</span>
+              <span className="text-xs text-[#61759b]">{item.teamName} · {item.industry} · цикл {item.registeredQuarter}</span>
+              <span className="rounded bg-[#eef5f4] px-2 py-0.5 text-xs font-bold">×{(1 + item.coefficient).toFixed(2)}</span>
+            </Row>
+          ))}
+        </div>
+      </Card>
+      <Card>
+        <Title icon={Building2}>Каталог отраслей</Title>
+        <div className="max-h-72 space-y-1 overflow-y-auto">
+          {data?.objectTypes.map((item) => (
+            <div key={item.code} className="flex justify-between border-b border-[#f2f7f6] py-1 text-xs">
+              <span className="font-semibold">{item.label || item.code}</span>
+              <span className="text-[#61759b]">{item.category} · {money(item.incomePerCycle)}/цикл</span>
+            </div>
           ))}
         </div>
       </Card>

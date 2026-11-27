@@ -181,6 +181,14 @@ await step("Фаза 5: корпорация и инвестиции", async () 
   check("доход 2000 за цикл", deal.returnPerCycle === 2000, String(deal.returnPerCycle));
 });
 
+await step("Фаза 5: наука — служба видит патенты", async () => {
+  const scienceCode = serviceCodes.find((item) => item.serviceRole === "SCIENCE_ADMIN").code;
+  const login = await call("/service/login", { method: "POST", body: { code: scienceCode } });
+  const data = await call("/platform/science", { token: login.token });
+  check("каталог отраслей доступен", Array.isArray(data.objectTypes) && data.objectTypes.length > 0, `${data.objectTypes?.length}`);
+  check("список патентов доступен", Array.isArray(data.patents));
+});
+
 await step("Уведомления", async () => {
   const items = await call("/notifications", { token: player.token });
   check("уведомления есть", items.length > 0, `получено ${items.length}`);

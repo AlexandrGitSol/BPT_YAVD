@@ -828,7 +828,35 @@ export class PlatformService {
     return { key, value: input.value };
   }
 
+
+  // ================= НАУКА =================
+
+  async science(token: string) {
+    const actor = await this.require(token, ["SERVICE", "ORGANIZER"], ["SCIENCE_ADMIN", "SUPERADMIN"]);
+    const [patents, objectTypes] = await Promise.all([
+      this.db.patent.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 200, include: { ownedObject: { include: { objectType: true } } } }),
+      this.db.objectType.findMany({ where: { active: true }, select: { code: true, label: true, category: true, incomePerCycle: true } }),
+    ]);
+    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    const byTeam = new Map(teams.map((team) => [team.id, team.name]));
+    return {
+      patents: patents.map((item) => ({
+        id: item.id,
+        teamId: item.teamId,
+        teamName: byTeam.get(item.teamId) ?? "—",
+        name: item.name,
+        industry: item.industry,
+        duration: item.duration,
+        coefficient: item.coefficientBasisPoints / 10_000,
+        registeredQuarter: item.registeredQuarter,
+        objectLabel: item.ownedObject?.objectType.label ?? null,
+      })),
+      objectTypes,
+    };
+  }
+
   // ---------- сервисные коды ----------
+
 
   async serviceCodes(token: string) {
     const actor = await this.require(token, ["ORGANIZER"]);

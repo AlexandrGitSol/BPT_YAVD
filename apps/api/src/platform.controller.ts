@@ -18,6 +18,13 @@ export class PlatformController {
     return value as Json;
   }
 
+  // ---------- наука ----------
+
+  @Get("platform/science")
+  science(@Headers("authorization") authorization?: string) {
+    return this.platform.science(this.token(authorization));
+  }
+
   // ---------- службы ----------
 
   @Post("service/login")
