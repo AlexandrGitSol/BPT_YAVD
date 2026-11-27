@@ -17,7 +17,7 @@ type ServiceRole =
 
 type TabKey =
   | "bank" | "tenders" | "projects" | "career" | "media" | "shop" | "map"
-  | "science" | "inspections" | "appeals" | "investments" | "achievements" | "staff"
+  | "science" | "professions" | "inspections" | "appeals" | "investments" | "achievements" | "staff"
   | "notifications" | "codes";
 
 const SERVICE_LABELS: Record<ServiceRole, string> = {
@@ -43,6 +43,7 @@ const TABS: { key: TabKey; title: string; icon: typeof Wallet; serviceRoles: Ser
   { key: "tenders", title: "Тендеры", icon: Trophy, serviceRoles: ["ADMINISTRATION_ADMIN", "SUPERADMIN"], player: true },
   { key: "projects", title: "Проекты", icon: Building2, serviceRoles: ["ADMINISTRATION_ADMIN", "CITYBUILD_ADMIN", "SUPERADMIN"], player: true },
   { key: "career", title: "Карьера", icon: GraduationCap, serviceRoles: ["CAREER_ADMIN", "CAREER_HEAD", "SUPERADMIN"], player: true },
+  { key: "professions", title: "Профессии", icon: GraduationCap, serviceRoles: ["CAREER_ADMIN", "CAREER_HEAD", "SUPERADMIN"], player: true },
   { key: "media", title: "Медиа", icon: Newspaper, serviceRoles: ["MEDIA_ADMIN", "SMM", "SUPERADMIN"], player: true },
   { key: "shop", title: "Магазин", icon: ShoppingCart, serviceRoles: ["SHOP_ADMIN", "SUPERADMIN"], player: true },
   { key: "map", title: "Карта", icon: MapIcon, serviceRoles: ["CITYBUILD_ADMIN", "SUPERADMIN"], player: true },
@@ -86,7 +87,7 @@ type InterviewRow = RowItem & { profession: string; targetLevel: string };
 type MediaData = { prices: Record<string, number>; requests: MediaRequestRow[] };
 type ShopData = { products: (RowItem & { name: string; category: string; price: number; stock: number; active: boolean })[]; purchases: PurchaseRow[] };
 type MapData = { tiles: { id: string; x: number; y: number; district: string; status: string }[]; placements: (RowItem & { objectTypeCode: string })[] };
-type AchievementsData = { items: { id: string; title: string; code: string; points: number }[]; awards: { achievementId: string }[] };
+type AchievementsData = { items: AchievementRow[]; awards: { achievementId: string }[] };
 type CorporationRow = { id: string; name: string; balance: number; members: unknown[] };
 type DealRow = RowItem & { amount: number; returnPerCycle: number; cycles: number };
 type ServiceCodeRow = { serviceRole: ServiceRole; code: string; used: boolean; online: boolean };
@@ -101,6 +102,10 @@ type TenderBidRow = {
   catalog: { number: number; title: string; budget: number } | null;
 };
 type TenderData = { catalog: TenderCatalogRow[]; bids: TenderBidRow[] };
+type ProfessionRow = { id: string; code: string; name: string; category: string; description: string; bonus: string };
+type ProfessionTaskRow = { id: string; professionCode: string; professionName: string; level: number; number: number; task: string; answer: string; bonus: string };
+type ProfessionsData = { professions: ProfessionRow[]; tasks: ProfessionTaskRow[]; awardedAchievementIds: string[] };
+type AchievementRow = { id: string; code: string; title: string; description: string; playerFormula: string; checkMethod: string; confirmedBy: string; awardMode: string; points: number };
 type ScienceData = {
   patents: { id: string; teamName: string; name: string; industry: string; duration: number; coefficient: number; registeredQuarter: number; objectLabel: string | null }[];
   objectTypes: { code: string; label: string; category: string; incomePerCycle: number }[];
@@ -227,6 +232,7 @@ export function PlatformConsole() {
               {tab === "tenders" && <TendersSection access={access} call={call} busy={busy} />}
               {tab === "projects" && <ProjectsSection access={access} call={call} busy={busy} />}
               {tab === "career" && <CareerSection access={access} call={call} busy={busy} />}
+              {tab === "professions" && <ProfessionsSection access={access} call={call} />}
               {tab === "media" && <MediaSection access={access} call={call} busy={busy} />}
               {tab === "shop" && <ShopSection access={access} call={call} busy={busy} />}
               {tab === "map" && <MapSection access={access} call={call} busy={busy} />}
@@ -628,6 +634,73 @@ function CareerSection({ access, call, busy }: { access: Access; call: Call; bus
   );
 }
 
+/* ---------------- Профессии и задания ---------------- */
+
+function ProfessionsSection({ access, call }: { access: Access; call: Call }) {
+  const [data, setData] = useState<ProfessionsData | null>(null);
+  const [professionCode, setProfessionCode] = useState("");
+  const [level, setLevel] = useState(0);
+  const [openTask, setOpenTask] = useState<string | null>(null);
+  const isStaff = access.role !== "PLAYER";
+
+  const load = useCallback(() => {
+    return call<ProfessionsData>("/professions", { method: "POST", body: { ...(professionCode ? { professionCode } : {}), ...(level ? { level } : {}) } }).then(setData);
+  }, [call, professionCode, level]);
+  useEffect(() => { void load().catch(() => {}); }, [load]);
+
+  const current = data?.professions.find((p) => p.code === professionCode);
+
+  return (
+    <>
+      <Card>
+        <Title icon={GraduationCap} hint="19 профессий, 380 заданий по уровням">Профессии</Title>
+        <select value={professionCode} onChange={(event) => setProfessionCode(event.target.value)} className="mb-2 h-9 w-full rounded-lg border border-[#d0e7e3] px-2 text-sm">
+          <option value="">Все профессии</option>
+          {data?.professions.map((p) => <option key={p.code} value={p.code}>{p.name} · {p.category}</option>)}
+        </select>
+        <div className="flex gap-1">
+          {[0, 1, 2, 3].map((value) => (
+            <button key={value} onClick={() => setLevel(value)} className={`rounded-lg px-3 py-1 text-xs font-bold ${level === value ? "bg-[#40a89c] text-white" : "border border-[#d0e7e3] text-[#61759b]"}`}>
+              {value === 0 ? "Все уровни" : `Уровень ${value}`}
+            </button>
+          ))}
+        </div>
+        {current && (
+          <div className="mt-3 rounded-lg bg-[#f6faf9] p-3 text-xs text-[#0b4a44]">
+            <p className="font-semibold">{current.name}</p>
+            {current.description && <p className="mt-1 text-[#61759b]">{current.description}</p>}
+            {current.bonus && <p className="mt-1"><strong>Усиление:</strong> {current.bonus}</p>}
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <Title icon={Briefcase}>Задания ({data?.tasks.length ?? 0})</Title>
+        <div className="space-y-2">
+          {!data?.tasks.length && <Empty>Заданий нет</Empty>}
+          {data?.tasks.map((t) => (
+            <div key={t.id} className="rounded-lg border border-[#eef5f4] p-3">
+              <button onClick={() => setOpenTask(openTask === t.id ? null : t.id)} className="flex w-full items-start justify-between gap-2 text-left">
+                <span className="text-sm font-semibold text-[#071632]">{t.professionName} · ур.{t.level} · №{t.number}</span>
+                <span className="shrink-0 rounded bg-[#eef5f4] px-2 py-0.5 text-[10px] font-bold">{openTask === t.id ? "скрыть" : "открыть"}</span>
+              </button>
+              <p className="mt-1 text-xs text-[#61759b]">{t.task.slice(0, 160)}{t.task.length > 160 ? "…" : ""}</p>
+              {openTask === t.id && (
+                <div className="mt-2 space-y-2 border-t border-[#eef5f4] pt-2 text-xs">
+                  <p><strong>Задание:</strong> {t.task}</p>
+                  {t.answer && <p className="text-[#0b4a44]"><strong>Ответ и критерии:</strong> {t.answer}</p>}
+                  {t.bonus && <p className="text-[#61759b]"><strong>Усиление:</strong> {t.bonus}</p>}
+                  {isStaff && <p className="text-[10px] text-[#61759b]">Оценку выставляет Карьерный центр</p>}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+    </>
+  );
+}
+
 /* ---------------- Медиа ---------------- */
 
 function MediaSection({ access, call, busy }: { access: Access; call: Call; busy: boolean }) {
@@ -1015,18 +1088,24 @@ function InvestmentSection({ access, call, busy }: { access: Access; call: Call;
 
 function AchievementsSection({ access, call, busy }: { access: Access; call: Call; busy: boolean }) {
   const [data, setData] = useState<AchievementsData | null>(null);
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
   const [code, setCode] = useState("");
   const [title, setTitle] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
   const isStaff = access.role !== "PLAYER";
 
-  const load = useCallback(() => call<typeof data>("/achievements", { method: "POST", body: {} }).then(setData), [call]);
+  const load = useCallback(() => call<AchievementsData>("/achievements", { method: "POST", body: {} }).then(setData), [call]);
   useEffect(() => { void load().catch(() => {}); }, [load]);
+  useEffect(() => {
+    if (!isStaff) return;
+    void call<{ teams: { id: string; name: string }[] }>("/bank/overview").then((state) => setTeams(state.teams ?? [])).catch(() => {});
+  }, [call, isStaff]);
 
   return (
     <>
       {isStaff && (
         <Card>
-          <Title icon={Trophy}>Новое достижение</Title>
+          <Title icon={Trophy} hint="Дополнительное достижение сверх регламента">Новое достижение</Title>
           <div className="grid gap-2 sm:grid-cols-3">
             <Field label="Код" value={code} onChange={(event) => setCode(event.target.value)} placeholder="FIRST_BUILD" />
             <Field label="Название" value={title} onChange={(event) => setTitle(event.target.value)} />
@@ -1035,16 +1114,45 @@ function AchievementsSection({ access, call, busy }: { access: Access; call: Cal
         </Card>
       )}
       <Card>
-        <Title icon={Trophy}>Достижения</Title>
+        <Title icon={Trophy} hint="Регламент: 14 достижений, подтверждает профильная служба">Достижения</Title>
         <div className="space-y-2">
           {!data?.items.length && <Empty>Достижений нет</Empty>}
-          {data?.items.map((item) => (
-            <Row key={item.id}>
-              <span className="font-semibold">{item.title}</span>
-              <span className="text-xs text-[#61759b]">{item.code} · {item.points} очк.</span>
-              <span className="rounded bg-[#eef5f4] px-2 py-0.5 text-xs font-bold">выдано {data.awards.filter((award) => award.achievementId === item.id).length}</span>
-            </Row>
-          ))}
+          {data?.items.map((item) => {
+            const awards = data.awards.filter((award) => award.achievementId === item.id).length;
+            return (
+              <div key={item.id} className="rounded-lg border border-[#eef5f4] p-3">
+                <button onClick={() => setOpen(open === item.id ? null : item.id)} className="flex w-full items-start justify-between gap-2 text-left">
+                  <span className="text-sm font-semibold text-[#071632]">{item.title}</span>
+                  <span className="shrink-0 rounded bg-[#eef5f4] px-2 py-0.5 text-[10px] font-bold">{item.points} очк. · выдано {awards}</span>
+                </button>
+                {item.playerFormula && <p className="mt-1 text-xs italic text-[#0b4a44]">{item.playerFormula}</p>}
+                {open === item.id && (
+                  <div className="mt-2 space-y-1 border-t border-[#eef5f4] pt-2 text-xs text-[#61759b]">
+                    {item.checkMethod && <p><strong>Как проверить:</strong> {item.checkMethod}</p>}
+                    {item.confirmedBy && <p><strong>Кто подтверждает:</strong> {item.confirmedBy}</p>}
+                    {item.awardMode && <p><strong>Зачёт:</strong> {item.awardMode}</p>}
+                    {isStaff && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1">
+                        <select
+                          defaultValue=""
+                          disabled={busy}
+                          onChange={(event) => {
+                            const teamId = event.target.value;
+                            if (!teamId) return;
+                            void call("/achievements", { method: "POST", body: { action: "AWARD", achievementId: item.id, teamId } }).then(load).catch(() => {});
+                          }}
+                          className="h-8 rounded-lg border border-[#d0e7e3] px-2 text-xs"
+                        >
+                          <option value="">Выдать команде…</option>
+                          {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </Card>
     </>

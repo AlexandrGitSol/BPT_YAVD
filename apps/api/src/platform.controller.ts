@@ -18,6 +18,18 @@ export class PlatformController {
     return value as Json;
   }
 
+  // ---------- профессии, задания, названия команд ----------
+
+  @Post("professions")
+  professions(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.professions(this.token(authorization), this.body(body ?? {}));
+  }
+
+  @Get("team-names")
+  teamNames(@Headers("authorization") authorization?: string) {
+    return this.platform.teamNames(this.token(authorization));
+  }
+
   // ---------- городские тендеры и реестр служб ----------
 
   @Get("city-tenders")

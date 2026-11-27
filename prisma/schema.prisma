@@ -117,7 +117,6 @@ model GameSession {
   interviews         Interview[]
   mediaPrices        MediaPrice[]
   mediaRequests      MediaRequest[]
-  achievements       Achievement[]
   teamAchievements   TeamAchievement[]
   notifications      Notification[]
   inspections        Inspection[]
@@ -342,6 +341,9 @@ model ObjectType {
   purchaseBasePrice Int           @map("purchase_base_price")
   buyoutPrice       Int           @default(0) @map("buyout_price")
   incomePerCycle    Int           @default(0) @map("income_per_cycle")
+  utilityCost       Int           @default(0) @map("utility_cost")
+  supplierCode      String?       @map("supplier_code")
+  cityLimit         Int           @default(21) @map("city_limit")
   lotLimit          Int           @default(3) @map("lot_limit")
   productionRules   Json          @map("production_rules_json")
   active            Boolean       @default(true)
@@ -351,6 +353,40 @@ model ObjectType {
   prices            ObjectPrice[]
 
   @@map("object_types")
+}
+
+model Profession {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  category    String
+  description String           @default("")
+  bonus       String           @default("")
+  tasks       ProfessionTask[]
+
+  @@map("professions")
+}
+
+model ProfessionTask {
+  id           String     @id @default(uuid()) @db.Uuid
+  professionId String     @map("profession_id") @db.Uuid
+  level        Int
+  number       Int
+  task         String
+  answer       String     @default("")
+  bonus        String     @default("")
+  profession   Profession @relation(fields: [professionId], references: [id], onDelete: Cascade)
+
+  @@unique([professionId, level, number])
+  @@index([professionId, level])
+  @@map("profession_tasks")
+}
+
+model TeamNameCatalog {
+  id   String @id @default(uuid()) @db.Uuid
+  name String @unique
+
+  @@map("team_name_catalog")
 }
 
 model OwnedObject {
@@ -881,6 +917,7 @@ model ShopProduct {
   sessionId   String         @map("session_id") @db.Uuid
   name        String
   category    String         @default("Товар")
+  description String         @default("")
   price       Int
   stock       Int            @default(0)
   active      Boolean        @default(true)
@@ -1062,17 +1099,18 @@ model MediaRequest {
 }
 
 model Achievement {
-  id          String            @id @default(uuid()) @db.Uuid
-  sessionId   String            @map("session_id") @db.Uuid
-  code        String
-  title       String
-  description String            @default("")
-  points      Int               @default(0)
-  createdAt   DateTime          @default(now()) @map("created_at")
-  session     GameSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  awards      TeamAchievement[]
+  id            String            @id @default(uuid()) @db.Uuid
+  code          String            @unique
+  title         String
+  description   String            @default("")
+  playerFormula String            @default("") @map("player_formula")
+  checkMethod   String            @default("") @map("check_method")
+  confirmedBy   String            @default("") @map("confirmed_by")
+  awardMode     String            @default("Однократно") @map("award_mode")
+  points        Int               @default(0)
+  createdAt     DateTime          @default(now()) @map("created_at")
+  awards        TeamAchievement[]
 
-  @@unique([sessionId, code])
   @@map("achievements")
 }
 

@@ -111,6 +111,14 @@ function CreateTeamScreen() {
   const [color, setColor] = useState(swatches[0]);
   const [avatar, setAvatar] = useState(0);
   const [error, setError] = useState("");
+  const [suggestions, setSuggestions] = useState<{ name: string; available: boolean }[]>([]);
+  useEffect(() => {
+    const access = getAccess();
+    if (!access) return;
+    void api<{ name: string; available: boolean }[]>("/team-names", { token: access.token })
+      .then((items) => setSuggestions(items.filter((item) => item.available).slice(0, 12)))
+      .catch(() => {});
+  }, []);
   useEffect(() => { if (snapshot?.status === "FINISHED") router.replace("/lobby/game"); else if (snapshot?.status === "PAUSED") router.replace(snapshot.teamId ? "/lobby/game" : "/lobby/join-team"); else if (snapshot?.teamId) router.replace(snapshot.status === "ACTIVE" ? "/lobby/game" : "/lobby/waiting"); }, [snapshot, router]);
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -127,6 +135,9 @@ function CreateTeamScreen() {
     <form className="lobby-form mt-2 flex min-h-0 flex-1 flex-col" onSubmit={submit}>
       <Panel className={`lobby-form-panel ${error ? "lobby-shake border-rose-400" : ""}`}>
         <label><FieldLabel>Название команды</FieldLabel><TextInput value={name} onChange={(value) => { setName(value); setError(""); }} maxLength={25} placeholder="Название команды" /></label>
+        {!!suggestions.length && <div className="mt-2 flex flex-wrap gap-1">
+          {suggestions.map((item) => <button key={item.name} type="button" onClick={() => { setName(item.name); setError(""); }} className="rounded-full border border-[#d0e7e3] px-2 py-0.5 text-[11px] font-semibold text-[#61759b] hover:border-[#40a89c] hover:text-[#0b4a44]">{item.name}</button>)}
+        </div>}
         <label className="mt-3 block"><FieldLabel>Ваше имя</FieldLabel><TextInput value={playerName} onChange={(value) => { setPlayerName(value); setError(""); }} maxLength={32} placeholder="Как вас зовут?" /></label>
         {(error || connectionError) && <p className="mt-1 text-[12px] text-rose-600">{error || connectionError}</p>}
         <div className="lobby-field-gap"><FieldLabel>Цвет команды</FieldLabel><div className="flex items-center gap-3">

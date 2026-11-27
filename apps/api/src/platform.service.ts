@@ -111,6 +111,9 @@ export class PlatformService {
     await tx.ledgerEntry.create({ data: { sessionId, teamId, operationType: type, amountSigned: amount, balanceAfter, idempotencyKey: key, actorId } });
   }
 
+  private async lockSession(tx: Prisma.TransactionClient, sessionId: string) {
+    await tx.$queryRaw`SELECT id FROM game_sessions WHERE id = ${sessionId}::uuid FOR UPDATE`;
+  }
   private session(actor: PlatformActor) {
     return this.db.gameSession.findUniqueOrThrow({ where: { id: actor.sessionId } });
   }
@@ -208,6 +211,7 @@ export class PlatformService {
     const decision = normalizeDecision(input.decision, ["APPROVE", "REJECT"]);
     const note = this.optionalText(input.note, 300);
     const result = await this.db.$transaction(async (tx) => {
+      await this.lockSession(tx, actor.sessionId);
       const application = await tx.bankLoanApplication.findFirst({ where: { id: applicationId, sessionId: actor.sessionId } });
       if (!application) throw new NotFoundException("Заявка не найдена");
       if (application.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
@@ -323,6 +327,7 @@ export class PlatformService {
     const note = this.optionalText(input.note, 300);
     const grantAmount = input.grantAmount === undefined ? 0 : this.money(input.grantAmount, "грант", { min: 0, max: 10_000_000 });
     const result = await this.db.$transaction(async (tx) => {
+      await this.lockSession(tx, actor.sessionId);
       const project = await tx.cityProject.findFirst({ where: { id: projectId, sessionId: actor.sessionId } });
       if (!project) throw new NotFoundException("Проект не найден");
       if (project.status !== "PENDING") throw new ConflictException("Проект уже рассмотрен");
@@ -405,6 +410,7 @@ export class PlatformService {
     const applicationId = this.id(id, "идентификатор заявки");
     if (input.decision !== "APPROVE" && input.decision !== "REJECT") throw new BadRequestException("Укажите решение: APPROVE или REJECT");
     const result = await this.db.$transaction(async (tx) => {
+      await this.lockSession(tx, actor.sessionId);
       const application = await tx.careerApplication.findFirst({ where: { id: applicationId, sessionId: actor.sessionId } });
       if (!application) throw new NotFoundException("Заявка не найдена");
       if (application.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
@@ -452,6 +458,7 @@ export class PlatformService {
     const offerId = this.id(id, "идентификатор оффера");
     if (input.decision !== "ACCEPT" && input.decision !== "DECLINE") throw new BadRequestException("Укажите решение: ACCEPT или DECLINE");
     const result = await this.db.$transaction(async (tx) => {
+      await this.lockSession(tx, actor.sessionId);
       const offer = await tx.employmentOffer.findFirst({ where: { id: offerId, sessionId: actor.sessionId } });
       if (!offer) throw new NotFoundException("Оффер не найден");
       if (offer.toTeamId !== (actor.role === "PLAYER" ? actor.teamId : null)) throw new ForbiddenException("Оффер адресован другой команде");
@@ -544,6 +551,7 @@ export class PlatformService {
     if (input.decision !== "APPROVE" && input.decision !== "REJECT") throw new BadRequestException("Укажите решение: APPROVE или REJECT");
     const note = this.optionalText(input.note, 300);
     const result = await this.db.$transaction(async (tx) => {
+      await this.lockSession(tx, actor.sessionId);
       const request = await tx.mediaRequest.findFirst({ where: { id: requestId, sessionId: actor.sessionId } });
       if (!request) throw new NotFoundException("Заявка не найдена");
       if (request.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
@@ -664,6 +672,7 @@ export class PlatformService {
     if (input.decision !== "APPROVE" && input.decision !== "REJECT") throw new BadRequestException("Укажите решение: APPROVE или REJECT");
     const note = this.optionalText(input.reviewerNote, 300);
     const result = await this.db.$transaction(async (tx) => {
+      await this.lockSession(tx, actor.sessionId);
       const application = await tx.placementApplication.findFirst({ where: { id: applicationId, sessionId: actor.sessionId } });
       if (!application) throw new NotFoundException("Заявка не найдена");
       if (application.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
@@ -780,7 +789,7 @@ export class PlatformService {
       const title = this.text(input.title, "название", 120);
       const description = this.optionalText(input.description, 300);
       const points = input.points === undefined ? 0 : this.money(input.points, "очки", { min: 0, max: 100_000 });
-      const achievement = await this.db.achievement.upsert({ where: { sessionId_code: { sessionId: actor.sessionId, code } }, create: { sessionId: actor.sessionId, code, title, description, points }, update: { title, description, points } });
+      const achievement = await this.db.achievement.upsert({ where: { code }, create: { code, title, description, points }, update: { title, description, points } });
       return achievement;
     }
     if (input.action === "AWARD") {
@@ -790,7 +799,7 @@ export class PlatformService {
       return { ok: true };
     }
     const [items, awards] = await Promise.all([
-      this.db.achievement.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "asc" } }),
+      this.db.achievement.findMany({ orderBy: { createdAt: "asc" } }),
       this.db.teamAchievement.findMany({ where: { sessionId: actor.sessionId } }),
     ]);
     return { items, awards };
@@ -909,6 +918,7 @@ export class PlatformService {
     const decision = normalizeDecision(input.decision, ["APPROVE", "REJECT"]);
     const note = this.optionalText(input.note, 500);
     const result = await this.db.$transaction(async (tx) => {
+      await this.lockSession(tx, actor.sessionId);
       const bid = await tx.tenderBid.findFirst({ where: { id: bidId, sessionId: actor.sessionId }, include: { catalog: true } });
       if (!bid) throw new NotFoundException("Заявка не найдена");
       if (bid.status !== "PENDING") throw new ConflictException("Заявка уже рассмотрена");
@@ -927,6 +937,51 @@ export class PlatformService {
     await this.notify(actor.sessionId, result.status === "APPROVED" ? "Тендер выигран" : "Заявка отклонена", note || "Решение администрации", null, "ADMINISTRATION");
     await this.publish(actor.sessionId);
     return result;
+  }
+
+  // ================= ПРОФЕССИИ И ЗАДАНИЯ =================
+
+  async professions(token: string, input: Json) {
+    const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["CAREER_ADMIN", "CAREER_HEAD", "SUPERADMIN"]);
+    const professionCode = typeof input.professionCode === "string" ? input.professionCode : null;
+    const level = input.level === undefined ? null : Number(input.level);
+
+    const professions = await this.db.profession.findMany({ orderBy: { name: "asc" } });
+    const tasks = await this.db.professionTask.findMany({
+      where: {
+        ...(professionCode ? { profession: { code: professionCode } } : {}),
+        ...(level ? { level } : {}),
+      },
+      orderBy: [{ level: "asc" }, { number: "asc" }],
+      include: { profession: { select: { code: true, name: true } } },
+    });
+
+    const awards = actor.role === "PLAYER" && actor.teamId
+      ? await this.db.teamAchievement.findMany({ where: { sessionId: actor.sessionId, teamId: actor.teamId }, select: { achievementId: true } })
+      : [];
+
+    return {
+      professions,
+      tasks: tasks.map((t) => ({
+        id: t.id,
+        professionCode: t.profession.code,
+        professionName: t.profession.name,
+        level: t.level,
+        number: t.number,
+        task: t.task,
+        answer: t.answer,
+        bonus: t.bonus,
+      })),
+      awardedAchievementIds: awards.map((a) => a.achievementId),
+    };
+  }
+
+  async teamNames(token: string) {
+    const actor = await this.require(token, ["PLAYER", "ORGANIZER", "SERVICE"], ["SUPERADMIN"]);
+    const names = await this.db.teamNameCatalog.findMany({ orderBy: { name: "asc" }, select: { name: true } });
+    const used = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { name: true } });
+    const usedSet = new Set(used.map((t) => t.name.toUpperCase()));
+    return names.map((n) => ({ name: n.name, available: !usedSet.has(n.name.toUpperCase()) }));
   }
 
   // ---------- сервисные коды ----------

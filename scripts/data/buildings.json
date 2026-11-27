@@ -1,0 +1,152 @@
+[
+  {
+    "code": "PARK",
+    "label": "Парк",
+    "price": 3000,
+    "income": 0,
+    "utility": 100,
+    "supplierCode": null,
+    "supplierNote": "—",
+    "cityLimit": 21
+  },
+  {
+    "code": "HOUSE",
+    "label": "Дом",
+    "price": 5000,
+    "income": 1500,
+    "utility": 200,
+    "supplierCode": "SAWMILL",
+    "supplierNote": "Лесопилка (не приносит прибыль без лесопилки)",
+    "cityLimit": 21
+  },
+  {
+    "code": "POWER_PLANT",
+    "label": "Электростанция",
+    "price": 10000,
+    "income": 2500,
+    "utility": 300,
+    "supplierCode": null,
+    "supplierNote": "—",
+    "cityLimit": 21
+  },
+  {
+    "code": "SAWMILL",
+    "label": "Лесопилка",
+    "price": 8000,
+    "income": 2000,
+    "utility": 200,
+    "supplierCode": null,
+    "supplierNote": "—",
+    "cityLimit": 20
+  },
+  {
+    "code": "WORKSHOP",
+    "label": "Мастерская",
+    "price": 6000,
+    "income": 1500,
+    "utility": 200,
+    "supplierCode": "METAL_PLANT",
+    "supplierNote": "Металлоперерабатывающий завод",
+    "cityLimit": 21
+  },
+  {
+    "code": "HOTEL",
+    "label": "Отель",
+    "price": 12000,
+    "income": 3500,
+    "utility": 400,
+    "supplierCode": "BRICK_PLANT",
+    "supplierNote": "Кирпичный завод",
+    "cityLimit": 21
+  },
+  {
+    "code": "BUSINESS_CENTER",
+    "label": "Бизнес-центр",
+    "price": 15000,
+    "income": 4000,
+    "utility": 400,
+    "supplierCode": "POWER_PLANT",
+    "supplierNote": "Электростанция",
+    "cityLimit": 21
+  },
+  {
+    "code": "STORE",
+    "label": "Магазин",
+    "price": 6000,
+    "income": 1500,
+    "utility": 200,
+    "supplierCode": "GLASS_PLANT",
+    "supplierNote": "Стекольный завод",
+    "cityLimit": 21
+  },
+  {
+    "code": "CAFE",
+    "label": "Кафе",
+    "price": 7000,
+    "income": 2000,
+    "utility": 200,
+    "supplierCode": "FOOD_PLANT",
+    "supplierNote": "Пищевой комбинат",
+    "cityLimit": 21
+  },
+  {
+    "code": "BAKERY",
+    "label": "Пекарня",
+    "price": 7000,
+    "income": 2000,
+    "utility": 200,
+    "supplierCode": "FOOD_PLANT",
+    "supplierNote": "Пищевой комбинат",
+    "cityLimit": 21
+  },
+  {
+    "code": "CINEMA",
+    "label": "Кинотеатр",
+    "price": 10000,
+    "income": 3000,
+    "utility": 300,
+    "supplierCode": "POWER_PLANT",
+    "supplierNote": "Электростанция",
+    "cityLimit": 21
+  },
+  {
+    "code": "BRICK_PLANT",
+    "label": "Кирпичный завод",
+    "price": 9000,
+    "income": 2500,
+    "utility": 300,
+    "supplierCode": null,
+    "supplierNote": "—",
+    "cityLimit": 21
+  },
+  {
+    "code": "GLASS_PLANT",
+    "label": "Стекольный завод",
+    "price": 9000,
+    "income": 2500,
+    "utility": 300,
+    "supplierCode": null,
+    "supplierNote": "—",
+    "cityLimit": 21
+  },
+  {
+    "code": "FOOD_PLANT",
+    "label": "Пищевой комбинат",
+    "price": 9000,
+    "income": 2500,
+    "utility": 300,
+    "supplierCode": null,
+    "supplierNote": "—",
+    "cityLimit": 21
+  },
+  {
+    "code": "METAL_PLANT",
+    "label": "Металлоперерабатывающий завод",
+    "price": 10000,
+    "income": 2500,
+    "utility": 300,
+    "supplierCode": null,
+    "supplierNote": "—",
+    "cityLimit": 21
+  }
+]

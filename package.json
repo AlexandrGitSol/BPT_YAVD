@@ -39,7 +39,10 @@
     "codes:admin": "node --env-file=.env scripts/show-codes.mjs admin",
     "data:import": "node scripts/import-google-data.mjs",
     "data:seed": "node --env-file=.env scripts/seed-google-data.mjs",
-    "test:tenders": "node scripts/test-city-tenders.mjs"
+    "test:tenders": "node scripts/test-city-tenders.mjs",
+    "data:sheets": "node scripts/import-sheets.mjs",
+    "data:sheets:seed": "node --env-file=.env scripts/seed-sheets.mjs",
+    "test:sheets": "node scripts/test-sheets-data.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

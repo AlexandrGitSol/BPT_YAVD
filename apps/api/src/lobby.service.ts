@@ -17,6 +17,21 @@ const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const digits = "23456789";
 const openSessionStatuses: SessionStatus[] = [SessionStatus.WAITING, SessionStatus.ACTIVE, SessionStatus.PAUSED];
 const adminPresenceStaleMs = 30_000;
+
+/** Стартовый каталог магазина: «тренды» из регламента (цена в коинах). */
+const SHOP_TREND_SEED = [
+  { name: "Тренд на ЗОЖ", category: "Тренд", description: "Компания устраивает марафон приседаний в количестве 20.", price: 15, stock: 1 },
+  { name: "Тренд на культурный код", category: "Тренд", description: "Компания проводит городской флешмоб: вся команда исполняет танец.", price: 15, stock: 1 },
+  { name: "Тренд на экологию", category: "Тренд", description: "Компания за 2 минуты собирает 10 предметов мусора или сортирует материалы.", price: 15, stock: 1 },
+  { name: "Тренд на бодрое утро", category: "Тренд", description: "Компания проводит командную зарядку для другой компании.", price: 15, stock: 1 },
+  { name: "Тренд на креатив", category: "Тренд", description: "Компания придумывает рекламный слоган и презентует его администрации.", price: 15, stock: 1 },
+  { name: "Тренд на единство", category: "Тренд", description: "Вся компания делает общее фото с оригинальной командной позой.", price: 15, stock: 1 },
+  { name: "Тренд на добрые дела", category: "Тренд", description: "Компания выполняет небольшое полезное действие для другой компании.", price: 15, stock: 1 },
+  { name: "Тренд на популярность", category: "Тренд", description: "Компания придумывает кричалку и исполняет её перед жителями города.", price: 15, stock: 1 },
+];
+
+/** Базовые цены публикаций в Медиа. */
+const MEDIA_PRICE_SEED = { post: 5000, news: 10000, interview: 15000, report: 20000 };
 type Actor = { role: "ORGANIZER" | "PLAYER" | "STAFF" | "SERVICE"; sessionId: string; id: string; stationType?: StationType; serviceRole?: ServiceRole };
 
 @Injectable()
@@ -115,6 +130,10 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
         await tx.stationReadiness.createMany({ data: stations.map((stationType) => ({ sessionId: created.id, stationType, enabled: bptActiveStations.has(stationType), required: bptActiveStations.has(stationType) })) });
         const objects = await tx.objectType.findMany({ select: { id: true, purchaseBasePrice: true } });
         await tx.objectPrice.createMany({ data: objects.map((item) => ({ sessionId: created.id, objectTypeId: item.id, currentPrice: item.purchaseBasePrice })) });
+        // Магазин: стартовый набор «трендов» из регламента организаторов.
+        await tx.shopProduct.createMany({ data: SHOP_TREND_SEED.map((item) => ({ sessionId: created.id, ...item })) });
+        // Цены публикаций по умолчанию.
+        await tx.mediaPrice.createMany({ data: Object.entries(MEDIA_PRICE_SEED).map(([kind, price]) => ({ sessionId: created.id, kind, price })) });
         return created;
       });
       return { token: organizerToken, sessionId: session.id, role: "ORGANIZER", snapshot: await this.snapshot(organizerToken) };
@@ -315,7 +334,7 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
       serverTime: Date.now(), sequence: session.eventSequence, role: actor.role, results, resultHistory,
       stationType: actor.stationType ?? null, serviceRole: actor.serviceRole ?? null, participantId: player?.id ?? null, teamId: player?.teamId ?? null,
       disqualified: !!player?.disqualifiedAt, teams,
-      assets: assets.map((asset) => ({ id: asset.id, code: asset.objectType.code, label: asset.objectType.label, category: asset.objectType.category, quantity: asset.quantity, purchaseTotal: asset.totalPrice ?? asset.quantity * (asset.unitPrice ?? asset.objectType.purchaseBasePrice), incomePerCycle: asset.objectType.incomePerCycle, builtInQuarter: asset.builtInQuarter, firstProductionQuarter: asset.firstProductionQuarter, yields: asset.objectType.yields.map((item) => ({ code: item.resourceType.code, label: item.resourceType.label, unitsPerQuarter: item.unitsPerQuarter })) })),
+      assets: assets.map((asset) => ({ id: asset.id, code: asset.objectType.code, label: asset.objectType.label, category: asset.objectType.category, quantity: asset.quantity, purchaseTotal: asset.totalPrice ?? asset.quantity * (asset.unitPrice ?? asset.objectType.purchaseBasePrice), incomePerCycle: asset.objectType.incomePerCycle, utilityCost: asset.objectType.utilityCost, supplierCode: asset.objectType.supplierCode, builtInQuarter: asset.builtInQuarter, firstProductionQuarter: asset.firstProductionQuarter, yields: asset.objectType.yields.map((item) => ({ code: item.resourceType.code, label: item.resourceType.label, unitsPerQuarter: item.unitsPerQuarter })) })),
       incomePreview: informationHidden ? null : player?.teamId ? calculateCycleIncome(incomeAssets.map((asset) => ({ id: asset.id, teamId: asset.teamId, code: asset.objectType.code, quantity: asset.quantity, firstProductionQuarter: asset.firstProductionQuarter, netIncome: asset.objectType.incomePerCycle, listedIncome: Number((asset.objectType.productionRules as { listedIncome?: number }).listedIncome ?? asset.objectType.incomePerCycle) })), playerPatents.map((patent) => ({ ownedObjectId: patent.ownedObjectId, registeredQuarter: patent.registeredQuarter, duration: patent.duration, coefficientBasisPoints: patent.coefficientBasisPoints })), Math.max(1, session.currentQuarter), incomeSupplies.filter((item): item is typeof item & { startsQuarter: number } => item.startsQuarter !== null).map((item) => ({ sourceAssetId: item.sourceAssetId, targetAssetId: item.targetAssetId, targetUnitIndex: item.targetUnitIndex, startsQuarter: item.startsQuarter, endsQuarter: item.endsQuarter, duration: item.duration }))).get(player.teamId) ?? 0 : 0,
       loan: playerLoan ? { id: playerLoan.id, principal: playerLoan.principal, total: playerLoan.totalDue, remaining: loanPayoff(playerLoan, session.currentQuarter).due, accruedInterest: loanPayoff(playerLoan, session.currentQuarter).interest, paymentPerQuarter: loanQuote(playerLoan.principal, playerLoan.rateBasisPoints, playerLoan.quarters).paymentPerQuarter } : null,
       transactions: transactions.map((item) => ({ id: item.id, teamId: item.teamId, type: item.operationType === "ATM_DEPOSIT" ? "deposit" : "withdraw", amount: Math.abs(item.amountSigned), createdAt: item.createdAt.toISOString() })),
@@ -793,6 +812,8 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
     return types.map((type) => ({
       id: type.id, code: type.code, category: type.category,
       label: type.label, buyoutPrice: type.buyoutPrice, incomePerCycle: type.incomePerCycle, lotLimit: type.lotLimit,
+      utilityCost: type.utilityCost, supplierCode: type.supplierCode, cityLimit: type.cityLimit,
+      cityRemaining: Math.max(0, type.cityLimit - (counts.find((count) => count.objectTypeId === type.id)?._sum.quantity ?? 0)),
       currentPrice: objectPrices.find((item) => item.objectTypeId === type.id)?.currentPrice ?? type.purchaseBasePrice,
       builtCount: counts.find((count) => count.objectTypeId === type.id)?._sum.quantity ?? 0,
       yields: type.yields.map((item) => ({ code: item.resourceType.code, label: item.resourceType.label, unitsPerQuarter: item.unitsPerQuarter, currentUnitPrice: resourcePrices.find((price) => price.resourceTypeId === item.resourceTypeId)?.currentUnitPrice ?? item.resourceType.baseUnitPrice })),
