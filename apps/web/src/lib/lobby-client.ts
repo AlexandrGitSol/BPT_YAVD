@@ -82,6 +82,7 @@ export function clearAccess() {
 }
 
 function origin() {
+  if (process.env.NEXT_PUBLIC_SAME_ORIGIN === "1") return "";
   if (typeof window === "undefined") return "";
   if (!["localhost", "127.0.0.1"].includes(window.location.hostname)) return "";
   const apiPort = window.location.port === "3000" ? "3001" : window.location.port === "3002" ? "3003" : null;

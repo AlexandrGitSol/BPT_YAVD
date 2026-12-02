@@ -1,0 +1,1555 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+enum SessionStatus {
+  DRAFT
+  WAITING
+  ACTIVE
+  PAUSED
+  FINISHED
+}
+
+enum CredentialPurpose {
+  PLAYER_JOIN
+  ORGANIZER_JOIN
+  STAFF_LOGIN
+  PUBLIC_DISPLAY
+  SERVICE_LOGIN
+}
+
+enum ServiceRole {
+  SUPERADMIN
+  BANK_ADMIN
+  SHOP_ADMIN
+  SCIENCE_ADMIN
+  MEDIA_ADMIN
+  SMM
+  CAREER_ADMIN
+  CAREER_HEAD
+  INVESTOR
+  INVESTOR_ADMIN
+  ADMINISTRATION_ADMIN
+  CITYBUILD_ADMIN
+  INSPECTOR
+  SERVICE
+  FINANCE
+}
+
+enum StationType {
+  BANK
+  CONSTRUCTION
+  ATM
+  PATENT_OFFICE
+  MEDICINE
+  ENTERPRISES
+  MAYOR
+}
+
+enum QuarterRunStatus {
+  STARTED
+  COMMITTED
+  FAILED
+}
+
+enum MatchSnapshotPhase {
+  START
+  QUARTER
+  FINAL
+}
+
+model GameSession {
+  delegations DelegatedSession[]
+  estatePatents EstatePatentVersion[]
+  estates Estate[]
+  estateActions EstateAction[]
+  assignments Assignment[]
+  accountTransfers AccountTransfer[]
+  logins PlatformLogin[]
+  serviceAccounts ServiceAccount[]
+  investors InvestorAccount[]
+  id                 String             @id @default(uuid()) @db.Uuid
+  name               String
+  status             SessionStatus      @default(DRAFT)
+  currentQuarter     Int                @default(0) @map("current_quarter")
+  quarterDurationSec Int                @default(300) @map("quarter_duration_sec")
+  totalQuarters      Int                @default(10) @map("total_quarters")
+  negotiationAfterCycles Int[]           @default([2, 4, 6]) @map("negotiation_after_cycles")
+  scheduledEvents    Json               @default("[]") @map("scheduled_events_json")
+  gameEvents         GameEvent[]
+  eventPermits       EventPermit[]
+  startsAt           DateTime?          @map("starts_at")
+  pausedAt           DateTime?          @map("paused_at")
+  configVersion      Int                @default(1) @map("config_version")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  lastAdminSeenAt    DateTime?          @map("last_admin_seen_at")
+  organizerTokenHash String             @unique @map("organizer_token_hash")
+  eventSequence      Int                @default(0) @map("event_sequence")
+  credentials        JoinCredential[]
+  participants       Participant[]
+  teams              Team[]
+  staffSessions      StaffSession[]
+  organizerSessions  OrganizerSession[]
+  adminPresences     AdminPresence[]
+  stationReadiness   StationReadiness[]
+  configs            SessionConfig[]
+  quarterRuns        QuarterRun[]
+  matchSnapshots     MatchScoreSnapshot[]
+  ledgerEntries      LedgerEntry[]
+  resourceStocks     ResourceStock[]
+  loans              Loan[]
+  tenders            Tender[]
+  patents            Patent[]
+  medicalEvents      MedicalEvent[]
+  objectPrices       ObjectPrice[]
+  resourcePrices     ResourcePrice[]
+  resourceSales      ResourceSale[]
+  constructionSales  ConstructionSale[]
+  projectorState     ProjectorState?
+  supplyAgreements   SupplyAgreement[]
+  corporations       Corporation[]
+  loanApplications   BankLoanApplication[]
+  transfers          MoneyTransfer[]
+  shopProducts       ShopProduct[]
+  shopPurchases      ShopPurchase[]
+  cityProjects       CityProject[]
+  grants             Grant[]
+  careerJobs         CareerJob[]
+  careerApplications CareerApplication[]
+  employmentOffers   EmploymentOffer[]
+  interviews         Interview[]
+  mediaPrices        MediaPrice[]
+  mediaRequests      MediaRequest[]
+  teamAchievements   TeamAchievement[]
+  notifications      Notification[]
+  inspections        Inspection[]
+  mayorAppeals       MayorAppeal[]
+  mapTiles           MapTile[]
+  placementApplications PlacementApplication[]
+  investmentDeals    InvestmentDeal[]
+  serviceSessions    ServiceSession[]
+  serviceSettings    ServiceSetting[]
+  tenderBids         TenderBid[]
+
+  @@map("game_sessions")
+}
+
+model JoinCredential {
+  login PlatformLogin?
+  slot Int @default(1)
+  id          String             @id @default(uuid()) @db.Uuid
+  sessionId   String             @map("session_id") @db.Uuid
+  purpose     CredentialPurpose
+  stationType StationType?       @map("station_type")
+  serviceRole ServiceRole?       @map("service_role")
+  secretHash  String             @map("secret_hash")
+  secretCipher String            @map("secret_cipher")
+  expiresAt   DateTime?          @map("expires_at")
+  revokedAt   DateTime?          @map("revoked_at")
+  usesLimit   Int?               @map("uses_limit")
+  usedCount   Int                @default(0) @map("used_count")
+  session     GameSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  staff       StaffSession[]
+  organizers  OrganizerSession[]
+  services    ServiceSession[]
+
+  @@index([sessionId])
+  @@index([secretHash])
+  @@map("join_credentials")
+}
+
+model ProjectorState {
+  sessionId String      @id @map("session_id") @db.Uuid
+  screen    String      @default("overview")
+  automatic Boolean    @default(false)
+  changedAt DateTime    @default(now()) @map("changed_at")
+  session   GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("projector_states")
+}
+
+model Participant {
+  personalAwards ParticipantAchievement[]
+  assignments Assignment[]
+  login PlatformLogin?
+  personalBalance Int @default(0) @map("personal_balance")
+  careerLevel Int @default(1) @map("career_level")
+  careerProgress Int @default(0) @map("career_progress")
+  professionCode String? @map("profession_code")
+  submissions CareerSubmission[]
+  entries PersonalEntry[]
+  interviews Interview[]
+  id               String      @id @default(uuid()) @db.Uuid
+  sessionId        String      @map("session_id") @db.Uuid
+  teamId           String?     @map("team_id") @db.Uuid
+  displayName      String?     @map("display_name")
+  sessionTokenHash String      @unique @map("session_token_hash")
+  deviceIdHash     String?     @unique @map("device_id_hash")
+  joinedAt         DateTime    @default(now()) @map("joined_at")
+  lastSeenAt       DateTime?   @map("last_seen_at")
+  disqualifiedAt   DateTime?   @map("disqualified_at")
+  session          GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team             Team?       @relation(fields: [teamId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId])
+  @@index([teamId])
+  @@map("participants")
+}
+
+model Team {
+  id                String         @id @default(uuid()) @db.Uuid
+  sessionId         String         @map("session_id") @db.Uuid
+  name              String
+  code              String
+  color             String         @default("#087cff")
+  avatar            Int            @default(0)
+  createdAt         DateTime       @default(now()) @map("created_at")
+  electronicBalance Int            @default(0) @map("electronic_balance")
+  unpaidFines       Int            @default(0) @map("unpaid_fines")
+  violations        Int            @default(0)
+  session           GameSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  participants      Participant[]
+  ownedObjects      OwnedObject[]
+  resourceStocks    ResourceStock[]
+  resourceSales     ResourceSale[]
+  constructionSales ConstructionSale[]
+  productionLines   ProductionLine[]
+  ledgerEntries     LedgerEntry[]
+  loans             Loan[]
+  tenderContributions TenderContribution[]
+  matchSnapshots    MatchScoreSnapshot[]
+  patents           Patent[]
+  affectedMedicalEvents MedicalEventTeam[]
+  suppliedAgreements SupplyAgreement[] @relation("SupplySupplierTeam")
+  receivedAgreements SupplyAgreement[] @relation("SupplyRecipientTeam")
+  cancelledAgreements SupplyAgreement[] @relation("SupplyCancellingTeam")
+  proposedAgreements SupplyAgreement[] @relation("SupplyProposingTeam")
+  eventEntries       GameEventEntry[]
+  eventPermits       EventPermit[]
+  corporationMembers CorporationMember[]
+  loanApplications   BankLoanApplication[]
+  transfersOut       MoneyTransfer[] @relation("TransferFrom")
+  transfersIn        MoneyTransfer[] @relation("TransferTo")
+  shopPurchases      ShopPurchase[]
+  cityProjects       CityProject[]
+  grants             Grant[]
+  careerApplications CareerApplication[]
+  offersFrom         EmploymentOffer[] @relation("OfferFromTeam")
+  offersTo           EmploymentOffer[] @relation("OfferToTeam")
+  interviews         Interview[]
+  mediaRequests      MediaRequest[]
+  teamAchievements   TeamAchievement[]
+  inspections        Inspection[]
+  mayorAppeals       MayorAppeal[]
+  placementApplications PlacementApplication[]
+  investments        InvestmentDeal[] @relation("InvestorTeam")
+  tenderBids         TenderBid[]
+
+  @@unique([sessionId, name])
+  @@unique([sessionId, code])
+  @@index([sessionId])
+  @@map("teams")
+}
+
+model MatchScoreSnapshot {
+  sessionId       String             @map("session_id") @db.Uuid
+  teamId          String             @map("team_id") @db.Uuid
+  phase           MatchSnapshotPhase
+  quarterNumber   Int                @map("quarter_number")
+  teamName        String             @map("team_name")
+  balance         Int
+  assetsCount     Int                @map("assets_count")
+  stockUnits      Int                @map("stock_units")
+  buildingPoints  Int                @map("building_points")
+  resourcePoints  Int                @map("resource_points")
+  debt            Int
+  debtDeduction   Int                @map("debt_deduction")
+  unpaidFines     Int                @default(0) @map("unpaid_fines")
+  violations      Int                @default(0)
+  score           Int
+  rank            Int
+  isWinner        Boolean            @map("is_winner")
+  ruleVersion     Int                @default(1) @map("rule_version")
+  recordedAt      DateTime           @default(now()) @map("recorded_at")
+  session         GameSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team            Team               @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, phase, quarterNumber, teamId])
+  @@index([sessionId, quarterNumber])
+  @@index([teamId, quarterNumber])
+  @@map("match_score_snapshots")
+}
+
+model StaffSession {
+  id            String          @id @default(uuid()) @db.Uuid
+  gameSessionId String          @map("game_session_id") @db.Uuid
+  stationType   StationType     @map("station_type")
+  credentialId  String          @map("credential_id") @db.Uuid
+  sessionTokenHash String       @unique @map("session_token_hash")
+  joinedAt      DateTime        @default(now()) @map("joined_at")
+  revokedAt     DateTime?       @map("revoked_at")
+  gameSession   GameSession     @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
+  credential    JoinCredential  @relation(fields: [credentialId], references: [id], onDelete: Restrict)
+
+  @@unique([gameSessionId, stationType])
+  @@index([gameSessionId])
+  @@map("staff_sessions")
+}
+
+model OrganizerSession {
+  id               String         @id @default(uuid()) @db.Uuid
+  gameSessionId    String         @map("game_session_id") @db.Uuid
+  credentialId     String         @map("credential_id") @db.Uuid
+  sessionTokenHash String         @unique @map("session_token_hash")
+  joinedAt         DateTime       @default(now()) @map("joined_at")
+  revokedAt        DateTime?      @map("revoked_at")
+  gameSession      GameSession    @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
+  credential       JoinCredential @relation(fields: [credentialId], references: [id], onDelete: Restrict)
+
+  @@index([gameSessionId])
+  @@map("organizer_sessions")
+}
+
+model AdminPresence {
+  socketId   String      @id @map("socket_id")
+  sessionId  String      @map("session_id") @db.Uuid
+  actorId    String      @map("actor_id") @db.Uuid
+  role       String
+  lastSeenAt DateTime    @default(now()) @map("last_seen_at")
+  session    GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, lastSeenAt])
+  @@map("admin_presences")
+}
+
+model StationReadiness {
+  sessionId   String      @map("session_id") @db.Uuid
+  stationType StationType @map("station_type")
+  required    Boolean     @default(false)
+  enabled     Boolean     @default(true)
+  ready       Boolean     @default(false)
+  lastSeenAt  DateTime?   @map("last_seen_at")
+  session     GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, stationType])
+  @@map("station_readiness")
+}
+
+model SessionConfig {
+  id        String      @id @default(uuid()) @db.Uuid
+  sessionId String      @map("session_id") @db.Uuid
+  version   Int
+  config    Json
+  createdAt DateTime    @default(now()) @map("created_at")
+  session   GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, version])
+  @@index([sessionId])
+  @@map("session_config")
+}
+
+model ObjectType {
+  estates Estate[]
+  id                String        @id @default(uuid()) @db.Uuid
+  code              String        @unique
+  label             String        @default("")
+  category          String
+  purchaseBasePrice Int           @map("purchase_base_price")
+  buyoutPrice       Int           @default(0) @map("buyout_price")
+  incomePerCycle    Int           @default(0) @map("income_per_cycle")
+  utilityCost       Int           @default(0) @map("utility_cost")
+  supplierCode      String?       @map("supplier_code")
+  cityLimit         Int           @default(21) @map("city_limit")
+  lotLimit          Int           @default(3) @map("lot_limit")
+  productionRules   Json          @map("production_rules_json")
+  active            Boolean       @default(true)
+  ownedObjects      OwnedObject[]
+  constructionSales ConstructionSale[]
+  yields            ObjectYield[]
+  prices            ObjectPrice[]
+
+  @@map("object_types")
+}
+
+model Profession {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  category    String
+  description String           @default("")
+  bonus       String           @default("")
+  tasks       ProfessionTask[]
+
+  @@map("professions")
+}
+
+model ProfessionTask {
+  submissions CareerSubmission[]
+  id           String     @id @default(uuid()) @db.Uuid
+  professionId String     @map("profession_id") @db.Uuid
+  level        Int
+  number       Int
+  task         String
+  answer       String     @default("")
+  bonus        String     @default("")
+  profession   Profession @relation(fields: [professionId], references: [id], onDelete: Cascade)
+
+  @@unique([professionId, level, number])
+  @@index([professionId, level])
+  @@map("profession_tasks")
+}
+
+model TeamNameCatalog {
+  id   String @id @default(uuid()) @db.Uuid
+  name String @unique
+
+  @@map("team_name_catalog")
+}
+
+model OwnedObject {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  objectTypeId   String      @map("object_type_id") @db.Uuid
+  quantity       Int
+  builtInQuarter Int         @map("built_in_quarter")
+  firstProductionQuarter Int @map("first_production_quarter")
+  idempotencyKey String?     @map("idempotency_key")
+  unitPrice      Int?        @map("unit_price")
+  totalPrice     Int?        @map("total_price")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  objectType     ObjectType  @relation(fields: [objectTypeId], references: [id], onDelete: Restrict)
+  patents        Patent[]
+  supplySources  SupplyAgreement[] @relation("SupplySource")
+  supplyTargets  SupplyAgreement[] @relation("SupplyTarget")
+
+  @@index([sessionId])
+  @@index([teamId])
+  @@unique([sessionId, idempotencyKey])
+  @@map("owned_objects")
+}
+
+model SupplyAgreement {
+  id                String      @id @default(uuid()) @db.Uuid
+  sessionId         String      @map("session_id") @db.Uuid
+  supplierTeamId    String      @map("supplier_team_id") @db.Uuid
+  recipientTeamId   String      @map("recipient_team_id") @db.Uuid
+  sourceAssetId     String      @map("source_asset_id") @db.Uuid
+  targetAssetId     String      @map("target_asset_id") @db.Uuid
+  targetUnitIndex   Int         @map("target_unit_index")
+  pricePerCycle     Int         @default(0) @map("price_per_cycle")
+  duration          Int
+  proposedQuarter   Int         @map("proposed_quarter")
+  startsQuarter     Int?        @map("starts_quarter")
+  endsQuarter       Int?        @map("ends_quarter")
+  cancelledAt       DateTime?   @map("cancelled_at")
+  cancelledByTeamId String?     @map("cancelled_by_team_id") @db.Uuid
+  proposedByTeamId  String?     @map("proposed_by_team_id") @db.Uuid
+  cancellationPenalty Int       @default(0) @map("cancellation_penalty")
+  cancellationReason String?     @map("cancellation_reason")
+  idempotencyKey    String      @map("idempotency_key")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  session           GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  supplierTeam      Team        @relation("SupplySupplierTeam", fields: [supplierTeamId], references: [id], onDelete: Cascade)
+  recipientTeam     Team        @relation("SupplyRecipientTeam", fields: [recipientTeamId], references: [id], onDelete: Cascade)
+  cancelledByTeam   Team?       @relation("SupplyCancellingTeam", fields: [cancelledByTeamId], references: [id], onDelete: SetNull)
+  proposedByTeam    Team?       @relation("SupplyProposingTeam", fields: [proposedByTeamId], references: [id], onDelete: SetNull)
+  sourceAsset       OwnedObject @relation("SupplySource", fields: [sourceAssetId], references: [id], onDelete: Cascade)
+  targetAsset       OwnedObject @relation("SupplyTarget", fields: [targetAssetId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, startsQuarter])
+  @@index([sessionId, targetAssetId, targetUnitIndex])
+  @@map("supply_agreements")
+}
+
+model Loan {
+  id             String        @id @default(uuid()) @db.Uuid
+  sessionId      String        @map("session_id") @db.Uuid
+  teamId         String        @map("team_id") @db.Uuid
+  principal      Int
+  rateBasisPoints Int          @map("rate_basis_points")
+  quarters       Int
+  totalDue       Int           @map("total_due")
+  remaining      Int
+  principalRemaining Int        @map("principal_remaining")
+  accruedInterest Int           @default(0) @map("accrued_interest")
+  interestThroughQuarter Int    @default(0) @map("interest_through_quarter")
+  delivery       String
+  issuedQuarter  Int           @map("issued_quarter")
+  idempotencyKey String        @map("idempotency_key")
+  actorId        String        @map("actor_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at")
+  session        GameSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team          @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  payments       LoanPayment[]
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, teamId])
+  @@map("loans")
+}
+
+model LoanPayment {
+  id             String   @id @default(uuid()) @db.Uuid
+  loanId         String   @map("loan_id") @db.Uuid
+  amount         Int
+  remainingAfter Int      @map("remaining_after")
+  idempotencyKey String   @map("idempotency_key")
+  actorId        String   @map("actor_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  loan           Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@unique([loanId, idempotencyKey])
+  @@map("loan_payments")
+}
+
+model ObjectYield {
+  objectTypeId   String       @map("object_type_id") @db.Uuid
+  resourceTypeId String       @map("resource_type_id") @db.Uuid
+  unitsPerQuarter Int         @map("units_per_quarter")
+  objectType     ObjectType   @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  resourceType   ResourceType @relation(fields: [resourceTypeId], references: [id], onDelete: Restrict)
+
+  @@id([objectTypeId, resourceTypeId])
+  @@map("object_yields")
+}
+
+model ResourceStock {
+  sessionId      String       @map("session_id") @db.Uuid
+  teamId         String       @map("team_id") @db.Uuid
+  resourceTypeId String       @map("resource_type_id") @db.Uuid
+  quantity       Int          @default(0)
+  session        GameSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  resourceType   ResourceType @relation(fields: [resourceTypeId], references: [id], onDelete: Restrict)
+
+  @@id([sessionId, teamId, resourceTypeId])
+  @@index([teamId])
+  @@map("resource_stocks")
+}
+
+model ResourceType {
+  id              String           @id @default(uuid()) @db.Uuid
+  code            String           @unique
+  label           String
+  baseUnitPrice   Int              @default(0) @map("base_unit_price")
+  prices          ResourcePrice[]
+  priceRules      PriceRule[]
+  productionLines ProductionLine[]
+  yields          ObjectYield[]
+  resourceStocks  ResourceStock[]
+  resourceSales   ResourceSale[]
+  tenderRequirements TenderRequirement[]
+  tenderContributions TenderContribution[]
+
+  @@map("resource_types")
+}
+
+model ObjectPrice {
+  sessionId    String      @map("session_id") @db.Uuid
+  objectTypeId String      @map("object_type_id") @db.Uuid
+  currentPrice Int         @map("current_price")
+  session      GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  objectType   ObjectType  @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, objectTypeId])
+  @@map("object_prices")
+}
+
+model ResourcePrice {
+  sessionId        String       @map("session_id") @db.Uuid
+  resourceTypeId   String       @map("resource_type_id") @db.Uuid
+  currentUnitPrice Int          @map("current_unit_price")
+  session          GameSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  resourceType     ResourceType @relation(fields: [resourceTypeId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, resourceTypeId])
+  @@map("resource_prices")
+}
+
+model ResourceSale {
+  id             String       @id @default(uuid()) @db.Uuid
+  sessionId      String       @map("session_id") @db.Uuid
+  teamId         String       @map("team_id") @db.Uuid
+  resourceTypeId String       @map("resource_type_id") @db.Uuid
+  quantity       Int
+  unitPrice      Int          @map("unit_price")
+  totalPrice     Int          @map("total_price")
+  idempotencyKey String       @map("idempotency_key")
+  actorId        String       @map("actor_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at")
+  session        GameSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  resourceType   ResourceType @relation(fields: [resourceTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, teamId])
+  @@map("resource_sales")
+}
+
+model ConstructionSale {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  objectTypeId   String      @map("object_type_id") @db.Uuid
+  quantity       Int
+  unitPrice      Int         @map("unit_price")
+  totalPrice     Int         @map("total_price")
+  idempotencyKey String      @map("idempotency_key")
+  actorId        String      @map("actor_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  objectType     ObjectType  @relation(fields: [objectTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, teamId])
+  @@map("construction_sales")
+}
+
+model Tender {
+  id              String               @id @default(uuid()) @db.Uuid
+  sessionId       String               @map("session_id") @db.Uuid
+  title           String
+  objectTypeCode  String?              @map("object_type_code")
+  deadlineQuarter Int                  @map("deadline_quarter")
+  paidAt          DateTime?            @map("paid_at")
+  closedAt        DateTime?            @map("closed_at")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  actorId         String               @map("actor_id") @db.Uuid
+  idempotencyKey  String               @map("idempotency_key")
+  session         GameSession          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  requirements    TenderRequirement[]
+  contributions   TenderContribution[]
+
+  @@index([sessionId, deadlineQuarter])
+  @@unique([sessionId, idempotencyKey])
+  @@map("tenders")
+}
+
+model TenderRequirement {
+  tenderId       String       @map("tender_id") @db.Uuid
+  resourceTypeId String       @map("resource_type_id") @db.Uuid
+  requiredUnits  Int          @map("required_units")
+  tender         Tender       @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+  resourceType   ResourceType @relation(fields: [resourceTypeId], references: [id], onDelete: Restrict)
+
+  @@id([tenderId, resourceTypeId])
+  @@map("tender_requirements")
+}
+
+model TenderContribution {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenderId       String       @map("tender_id") @db.Uuid
+  teamId         String       @map("team_id") @db.Uuid
+  resourceTypeId String       @map("resource_type_id") @db.Uuid
+  quantity       Int
+  idempotencyKey String       @map("idempotency_key")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  tender         Tender       @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+  team           Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  resourceType   ResourceType @relation(fields: [resourceTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([tenderId, idempotencyKey])
+  @@index([teamId])
+  @@map("tender_contributions")
+}
+
+model Patent {
+  id                     String      @id @default(uuid()) @db.Uuid
+  sessionId              String      @map("session_id") @db.Uuid
+  teamId                 String      @map("team_id") @db.Uuid
+  ownedObjectId          String?     @map("owned_object_id") @db.Uuid
+  name                   String
+  industry               String
+  duration               Int
+  coefficientBasisPoints Int         @map("coefficient_basis_points")
+  registeredQuarter      Int         @map("registered_quarter")
+  idempotencyKey         String      @map("idempotency_key")
+  actorId                String      @map("actor_id") @db.Uuid
+  createdAt              DateTime    @default(now()) @map("created_at")
+  session                GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team                   Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  ownedObject            OwnedObject? @relation(fields: [ownedObjectId], references: [id], onDelete: SetNull)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, teamId])
+  @@map("patents")
+}
+
+model MedicalEvent {
+  id             String             @id @default(uuid()) @db.Uuid
+  sessionId      String             @map("session_id") @db.Uuid
+  title          String             @default("")
+  duration       Int                @default(1)
+  status         String             @default("draft")
+  idempotencyKey String             @map("idempotency_key")
+  actorId        String             @map("actor_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at")
+  startedAt      DateTime?          @map("started_at")
+  finishedAt     DateTime?          @map("finished_at")
+  session        GameSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  teams          MedicalEventTeam[]
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("medical_events")
+}
+
+model MedicalEventTeam {
+  eventId String       @map("event_id") @db.Uuid
+  teamId  String       @map("team_id") @db.Uuid
+  event   MedicalEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team    Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, teamId])
+  @@map("medical_event_teams")
+}
+
+model PriceRule {
+  id             String       @id @default(uuid()) @db.Uuid
+  sessionId      String       @map("session_id") @db.Uuid
+  resourceTypeId String       @map("resource_type_id") @db.Uuid
+  version        Int
+  params         Json         @map("params_json")
+  resourceType   ResourceType @relation(fields: [resourceTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, resourceTypeId, version])
+  @@index([sessionId])
+  @@map("price_rules")
+}
+
+model QuarterRun {
+  id              String           @id @default(uuid()) @db.Uuid
+  sessionId       String           @map("session_id") @db.Uuid
+  quarterNumber   Int              @map("quarter_number")
+  status          QuarterRunStatus
+  ruleVersion     Int              @map("rule_version")
+  startedAt       DateTime         @default(now()) @map("started_at")
+  finishedAt      DateTime?        @map("finished_at")
+  session         GameSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  productionLines ProductionLine[]
+  ledgerEntries   LedgerEntry[]
+
+  @@unique([sessionId, quarterNumber])
+  @@index([sessionId])
+  @@map("quarter_runs")
+}
+
+model ProductionLine {
+  id            String       @id @default(uuid()) @db.Uuid
+  quarterRunId  String       @map("quarter_run_id") @db.Uuid
+  teamId        String       @map("team_id") @db.Uuid
+  resourceTypeId String      @map("resource_type_id") @db.Uuid
+  producedUnits Int          @map("produced_units")
+  consumedUnits Int          @default(0) @map("consumed_units")
+  soldUnits     Int          @default(0) @map("sold_units")
+  unitPrice     Int          @map("unit_price")
+  revenue       Int
+  quarterRun    QuarterRun   @relation(fields: [quarterRunId], references: [id], onDelete: Cascade)
+  team          Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  resourceType  ResourceType @relation(fields: [resourceTypeId], references: [id], onDelete: Restrict)
+
+  @@index([teamId])
+  @@unique([quarterRunId, teamId, resourceTypeId])
+  @@map("production_lines")
+}
+
+model LedgerEntry {
+  id             String       @id @default(uuid()) @db.Uuid
+  sessionId      String       @map("session_id") @db.Uuid
+  teamId         String       @map("team_id") @db.Uuid
+  quarterRunId   String?      @map("quarter_run_id") @db.Uuid
+  operationType  String       @map("operation_type")
+  amountSigned   Int          @map("amount_signed")
+  balanceAfter   Int          @map("balance_after")
+  idempotencyKey String       @map("idempotency_key")
+  actorId        String?      @map("actor_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at")
+  session        GameSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  quarterRun     QuarterRun?  @relation(fields: [quarterRunId], references: [id], onDelete: SetNull)
+
+  @@unique([sessionId, operationType, idempotencyKey])
+  @@index([sessionId])
+  @@index([teamId])
+  @@map("ledger_entries")
+}
+
+model GameEvent {
+  id           String           @id @default(uuid()) @db.Uuid
+  sessionId    String           @map("session_id") @db.Uuid
+  cycle        Int
+  code         String
+  status       String
+  targetAmount Int?             @map("target_amount")
+  startedAt    DateTime         @default(now()) @map("started_at")
+  settledAt    DateTime?        @map("settled_at")
+  tieEndsAt    DateTime?        @map("tie_ends_at")
+  recoveryEndsAt DateTime?      @map("recovery_ends_at")
+  finalistTeamIds String[]      @default([]) @map("finalist_team_ids") @db.Uuid
+  session      GameSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  entries      GameEventEntry[]
+  permits      EventPermit[]
+
+  @@unique([sessionId, cycle])
+  @@index([sessionId])
+  @@map("game_events")
+}
+
+model GameEventEntry {
+  id        String    @id @default(uuid()) @db.Uuid
+  eventId   String    @map("event_id") @db.Uuid
+  teamId    String    @map("team_id") @db.Uuid
+  amount    Int
+  isTieBid  Boolean   @default(false) @map("is_tie_bid")
+  createdAt DateTime  @default(now()) @map("created_at")
+  event     GameEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, teamId])
+  @@map("game_event_entries")
+}
+
+model EventPermit {
+  id           String      @id @default(uuid()) @db.Uuid
+  sessionId    String      @map("session_id") @db.Uuid
+  eventId      String      @map("event_id") @db.Uuid
+  teamId       String      @map("team_id") @db.Uuid
+  objectTypeId String?     @map("object_type_id") @db.Uuid
+  usedAt       DateTime?   @map("used_at")
+  session      GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  event        GameEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team         Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, objectTypeId])
+  @@index([teamId, usedAt])
+  @@map("event_permits")
+}
+
+
+
+// ============================================================
+// Фазы 1-5: сервисные роли и модули платформы
+// ============================================================
+
+model ServiceSession {
+  slot Int @default(1)
+  id               String        @id @default(uuid()) @db.Uuid
+  gameSessionId    String        @map("game_session_id") @db.Uuid
+  serviceRole      ServiceRole   @map("service_role")
+  credentialId     String        @map("credential_id") @db.Uuid
+  sessionTokenHash String        @unique @map("session_token_hash")
+  joinedAt         DateTime      @default(now()) @map("joined_at")
+  revokedAt        DateTime?     @map("revoked_at")
+  gameSession      GameSession   @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
+  credential       JoinCredential @relation(fields: [credentialId], references: [id], onDelete: Restrict)
+
+  @@unique([gameSessionId, serviceRole, slot])
+  @@index([gameSessionId])
+  @@map("service_sessions")
+}
+
+model ServiceSetting {
+  sessionId String      @map("session_id") @db.Uuid
+  key       String
+  value     Json        @map("value_json")
+  session   GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, key])
+  @@map("service_settings")
+}
+
+model Corporation {
+  estatePatents EstatePatentVersion[]
+  estates Estate[] @relation("EstateOwner")
+  rentals Estate[] @relation("EstateTenant")
+  saleOrders EstateOrder[] @relation("EstateSeller")
+  purchases EstateOrder[] @relation("EstateBuyer")
+  projectPoints Int @default(0) @map("project_points")
+  assignments Assignment[]
+  id           String              @id @default(uuid()) @db.Uuid
+  sessionId    String              @map("session_id") @db.Uuid
+  name         String
+  balance      Int                 @default(0)
+  createdAt    DateTime            @default(now()) @map("created_at")
+  session      GameSession         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  members      CorporationMember[]
+  investments  InvestmentDeal[]
+
+  @@unique([sessionId, name])
+  @@index([sessionId])
+  @@map("corporations")
+}
+
+model CorporationMember {
+  corporationId String      @map("corporation_id") @db.Uuid
+  teamId        String      @map("team_id") @db.Uuid
+  role          String      @default("member")
+  corporation   Corporation @relation(fields: [corporationId], references: [id], onDelete: Cascade)
+  team          Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([corporationId, teamId])
+  @@map("corporation_members")
+}
+
+model BankLoanApplication {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  principal      Int
+  quarters       Int
+  rateBasisPoints Int        @map("rate_basis_points")
+  purpose        String      @default("")
+  status         String      @default("PENDING")
+  decidedAt      DateTime?   @map("decided_at")
+  decidedBy      String?     @map("decided_by") @db.Uuid
+  loanId         String?     @map("loan_id") @db.Uuid
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("bank_loan_applications")
+}
+
+model MoneyTransfer {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  fromTeamId     String      @map("from_team_id") @db.Uuid
+  toTeamId       String      @map("to_team_id") @db.Uuid
+  amount         Int
+  comment        String      @default("")
+  reversedAt     DateTime?   @map("reversed_at")
+  reversedBy     String?     @map("reversed_by") @db.Uuid
+  actorId        String      @map("actor_id") @db.Uuid
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  fromTeam       Team        @relation("TransferFrom", fields: [fromTeamId], references: [id], onDelete: Cascade)
+  toTeam         Team        @relation("TransferTo", fields: [toTeamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId])
+  @@map("money_transfers")
+}
+
+model ShopProduct {
+  id          String         @id @default(uuid()) @db.Uuid
+  sessionId   String         @map("session_id") @db.Uuid
+  name        String
+  category    String         @default("Товар")
+  description String         @default("")
+  price       Int
+  stock       Int            @default(0)
+  active      Boolean        @default(true)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  session     GameSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  purchases   ShopPurchase[]
+
+  @@index([sessionId])
+  @@map("shop_products")
+}
+
+model ShopPurchase {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  productId      String      @map("product_id") @db.Uuid
+  quantity       Int
+  unitPrice      Int         @map("unit_price")
+  totalPrice     Int         @map("total_price")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  product        ShopProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, teamId])
+  @@map("shop_purchases")
+}
+
+model CityProject {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  title          String
+  description    String      @default("")
+  projectType    String      @map("project_type") @default("Экономический")
+  budget         Int         @default(0)
+  status         String      @default("PENDING")
+  reviewerNote   String?     @map("reviewer_note")
+  decidedAt      DateTime?   @map("decided_at")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  grants         Grant[]
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("city_projects")
+}
+
+model Grant {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  projectId      String?     @map("project_id") @db.Uuid
+  amount         Int
+  reason         String      @default("")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  project        CityProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, teamId])
+  @@map("grants")
+}
+
+model CareerJob {
+  id          String              @id @default(uuid()) @db.Uuid
+  sessionId   String              @map("session_id") @db.Uuid
+  title       String
+  profession  String
+  level       String              @default("junior")
+  salary      Int                 @default(0)
+  slots       Int                 @default(1)
+  status      String              @default("OPEN")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  session     GameSession         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  applications CareerApplication[]
+
+  @@index([sessionId, status])
+  @@map("career_jobs")
+}
+
+model CareerApplication {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  jobId          String      @map("job_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  status         String      @default("PENDING")
+  note           String      @default("")
+  decidedAt      DateTime?   @map("decided_at")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  job            CareerJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("career_applications")
+}
+
+model EmploymentOffer {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  fromTeamId     String      @map("from_team_id") @db.Uuid
+  toTeamId       String      @map("to_team_id") @db.Uuid
+  profession     String
+  level          String      @default("junior")
+  salary         Int         @default(0)
+  message        String      @default("")
+  status         String      @default("PENDING")
+  decidedAt      DateTime?   @map("decided_at")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  fromTeam       Team        @relation("OfferFromTeam", fields: [fromTeamId], references: [id], onDelete: Cascade)
+  toTeam         Team        @relation("OfferToTeam", fields: [toTeamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("employment_offers")
+}
+
+model Interview {
+  participantId String? @map("participant_id") @db.Uuid
+  participant Participant? @relation(fields: [participantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  essay String @default("")
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  profession     String
+  targetLevel    String      @map("target_level") @default("middle")
+  status         String      @default("PENDING")
+  score          Int?
+  comment        String      @default("")
+  scheduledAt    DateTime?   @map("scheduled_at")
+  decidedAt      DateTime?   @map("decided_at")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("interviews")
+}
+
+model MediaPrice {
+  sessionId String      @map("session_id") @db.Uuid
+  kind      String
+  price     Int
+  session   GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, kind])
+  @@map("media_prices")
+}
+
+model MediaRequest {
+  refundedAt DateTime? @map("refunded_at")
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  kind           String
+  title          String
+  body           String      @default("")
+  price          Int         @default(0)
+  status         String      @default("PENDING")
+  reviewerNote   String?     @map("reviewer_note")
+  publishedAt    DateTime?   @map("published_at")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("media_requests")
+}
+
+model ParticipantAchievement {
+  participantId String @db.Uuid @map("participant_id")
+  achievementId String @db.Uuid @map("achievement_id")
+  participant Participant @relation(fields:[participantId], references:[id], onDelete:Cascade)
+  achievement Achievement @relation(fields:[achievementId], references:[id], onDelete:Cascade)
+  awardedAt DateTime @default(now()) @map("awarded_at")
+  @@id([participantId,achievementId])
+  @@map("participant_achievements")
+}
+model Achievement {
+  personalAwards ParticipantAchievement[]
+  id            String            @id @default(uuid()) @db.Uuid
+  code          String            @unique
+  title         String
+  description   String            @default("")
+  playerFormula String            @default("") @map("player_formula")
+  checkMethod   String            @default("") @map("check_method")
+  confirmedBy   String            @default("") @map("confirmed_by")
+  awardMode     String            @default("Однократно") @map("award_mode")
+  points        Int               @default(0)
+  createdAt     DateTime          @default(now()) @map("created_at")
+  awards        TeamAchievement[]
+
+  @@map("achievements")
+}
+
+model TeamAchievement {
+  achievementId String      @map("achievement_id") @db.Uuid
+  teamId        String      @map("team_id") @db.Uuid
+  sessionId     String      @map("session_id") @db.Uuid
+  awardedAt     DateTime    @default(now()) @map("awarded_at")
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  team          Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  session       GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([achievementId, teamId])
+  @@index([sessionId, teamId])
+  @@map("team_achievements")
+}
+
+model Notification {
+  id          String      @id @default(uuid()) @db.Uuid
+  sessionId   String      @map("session_id") @db.Uuid
+  teamId      String?     @map("team_id") @db.Uuid
+  audience    String      @default("ALL")
+  title       String
+  body        String      @default("")
+  readAt      DateTime?   @map("read_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  session     GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("notifications")
+}
+
+model Inspection {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  ownedObjectId  String?     @map("owned_object_id") @db.Uuid
+  result         String      @default("OK")
+  comment        String      @default("")
+  fineAmount     Int         @default(0) @map("fine_amount")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, teamId])
+  @@map("inspections")
+}
+
+model MayorAppeal {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  subject        String
+  body           String      @default("")
+  status         String      @default("PENDING")
+  response       String      @default("")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  decidedAt      DateTime?   @map("decided_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("mayor_appeals")
+}
+
+model MapTile {
+  estate Estate?
+  estateOrders EstateOrder[]
+  mapNumber Int @default(1) @map("map_number")
+  id          String      @id @default(uuid()) @db.Uuid
+  sessionId   String      @map("session_id") @db.Uuid
+  x           Int
+  y           Int
+  district    String      @default("")
+  status      String      @default("FREE")
+  teamId      String?     @map("team_id") @db.Uuid
+  objectTypeCode String?  @map("object_type_code")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  session     GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, mapNumber, x, y])
+  @@index([sessionId])
+  @@map("map_tiles")
+}
+
+model PlacementApplication {
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  teamId         String      @map("team_id") @db.Uuid
+  tileId         String      @map("tile_id") @db.Uuid
+  objectTypeCode String      @map("object_type_code")
+  status         String      @default("PENDING")
+  reviewerNote   String?     @map("reviewer_note")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  decidedAt      DateTime?   @map("decided_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  team           Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@map("placement_applications")
+}
+
+model InvestmentDeal {
+  projectId String? @db.Uuid @map("project_id")
+  project Assignment? @relation(fields:[projectId], references:[id], onDelete:SetNull, onUpdate:NoAction)
+  id             String      @id @default(uuid()) @db.Uuid
+  sessionId      String      @map("session_id") @db.Uuid
+  corporationId  String      @map("corporation_id") @db.Uuid
+  investorNumber Int? @map("investor_number")
+  investorTeamId String?      @map("investor_team_id") @db.Uuid
+  amount         Int
+  returnPerCycle Int         @map("return_per_cycle")
+  cycles         Int         @default(1)
+  paidBack       Int         @default(0) @map("paid_back")
+  status         String      @default("ACTIVE")
+  idempotencyKey String      @map("idempotency_key")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  corporation    Corporation @relation(fields: [corporationId], references: [id], onDelete: Cascade)
+  investorTeam   Team?        @relation("InvestorTeam", fields: [investorTeamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, investorTeamId])
+  @@map("investment_deals")
+}
+
+// ============================================================
+// Данные из Google Docs/Sheets: 100 городских тендеров + реестр служб
+// ============================================================
+
+model CityTenderCatalog {
+  id         String      @id @default(uuid()) @db.Uuid
+  number     Int         @unique
+  category   String
+  title      String
+  budget     Int
+  difficulty String      @default("Базовый")
+  task       String
+  active     Boolean     @default(true)
+  bids       TenderBid[]
+
+  @@index([category])
+  @@map("city_tender_catalog")
+}
+
+model TenderBid {
+  id             String            @id @default(uuid()) @db.Uuid
+  sessionId      String            @map("session_id") @db.Uuid
+  catalogId      String            @map("catalog_id") @db.Uuid
+  teamId         String            @map("team_id") @db.Uuid
+  solution       String            @default("")
+  status         String            @default("PENDING")
+  payout         Int               @default(0)
+  reviewerNote   String?           @map("reviewer_note")
+  decidedAt      DateTime?         @map("decided_at")
+  decidedBy      String?           @map("decided_by") @db.Uuid
+  idempotencyKey String            @map("idempotency_key")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  session        GameSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  catalog        CityTenderCatalog @relation(fields: [catalogId], references: [id], onDelete: Cascade)
+  team           Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, idempotencyKey])
+  @@index([sessionId, status])
+  @@index([catalogId])
+  @@map("tender_bids")
+}
+
+
+model ServiceAccount {
+  sessionId String @map("session_id") @db.Uuid
+  role ServiceRole
+  balance Int @default(0)
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([sessionId, role])
+  @@map("service_accounts")
+}
+
+model InvestorAccount {
+  sessionId String @map("session_id") @db.Uuid
+  number Int
+  balance Int @default(0)
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  payments InvestorPayment[]
+  @@id([sessionId, number])
+  @@map("investor_accounts")
+}
+
+model InvestorPayment {
+  sessionId String @map("session_id") @db.Uuid
+  number Int
+  quarter Int
+  amount Int
+  createdAt DateTime @default(now()) @map("created_at")
+  account InvestorAccount @relation(fields: [sessionId, number], references: [sessionId, number], onDelete: Cascade, onUpdate: NoAction)
+  @@id([sessionId, number, quarter])
+  @@map("investor_payments")
+}
+model CareerSubmission {
+  id String @id @default(uuid()) @db.Uuid
+  participantId String @map("participant_id") @db.Uuid
+  taskId String @map("task_id") @db.Uuid
+  quarter Int
+  answer String
+  reward Int
+  status String @default("PENDING")
+  comment String @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  reviewedAt DateTime? @map("reviewed_at")
+  reviewerId String? @map("reviewer_id")
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  task ProfessionTask @relation(fields: [taskId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([participantId, quarter])
+  @@unique([participantId, taskId])
+  @@map("career_submissions")
+}
+
+model PersonalEntry {
+  id String @id @default(uuid()) @db.Uuid
+  participantId String @map("participant_id") @db.Uuid
+  amount Int
+  balanceAfter Int @map("balance_after")
+  reason String
+  operationKey String @unique @map("operation_key")
+  createdAt DateTime @default(now()) @map("created_at")
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@map("personal_entries")
+}
+
+model PlatformLogin {
+  sessionId String @map("session_id") @db.Uuid
+  login String
+  passwordHash String @map("password_hash")
+  participantId String? @unique @map("participant_id") @db.Uuid
+  credentialId String? @unique @map("credential_id") @db.Uuid
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  participant Participant? @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  credential JoinCredential? @relation(fields: [credentialId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([sessionId, login])
+  @@map("platform_logins")
+}
+model AccountTransfer {
+  id String @id @default(uuid()) @db.Uuid
+  sessionId String @db.Uuid @map("session_id")
+  source String
+  destination String
+  amount Int
+  comment String
+  actor String
+  quarter Int
+  operationKey String @map("operation_key")
+  reversalOf String? @unique @db.Uuid @map("reversal_of")
+  createdAt DateTime @default(now()) @map("created_at")
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  original AccountTransfer? @relation("reversal", fields: [reversalOf], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reversal AccountTransfer? @relation("reversal")
+  @@unique([sessionId, operationKey])
+  @@index([sessionId, source, createdAt], map: "account_transfers_by_source")
+  @@index([sessionId, destination, createdAt], map: "account_transfers_by_destination")
+  @@map("account_transfers")
+}
+model Assignment {
+  investments InvestmentDeal[]
+  id String @id @default(uuid()) @db.Uuid
+  sessionId String @db.Uuid @map("session_id")
+  kind String
+  customer String
+  participantId String? @db.Uuid @map("participant_id")
+  corporationId String? @db.Uuid @map("corporation_id")
+  title String
+  description String
+  reward Int
+  status String
+  checklist Json
+  comment String @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  submittedAt DateTime? @map("submitted_at")
+  completedAt DateTime? @map("completed_at")
+  operationKey String @map("operation_key")
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  corporation Corporation? @relation(fields: [corporationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  participant Participant? @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@unique([sessionId, operationKey])
+  @@map("assignments")
+}
+model Estate {
+ installment Int @default(0)
+ prepaidQuarter Int? @map("prepaid_quarter")
+ revision Int @default(0)
+  estatePatents EstatePatentVersion[]
+ id String @id @default(uuid()) @db.Uuid
+ sessionId String @db.Uuid @map("session_id")
+ ownerId String @db.Uuid @map("owner_id")
+ templateId String @db.Uuid @map("template_id")
+ purchasePrice Int @map("purchase_price")
+ baseIncome Int @map("base_income")
+ tileId String? @unique @db.Uuid @map("tile_id")
+ level Int @default(1)
+ operatingCycles Int @default(0) @map("operating_cycles")
+ firstQuarter Int? @map("first_quarter")
+ tenantId String? @db.Uuid @map("tenant_id")
+ lastRentalQuarter Int? @map("last_rental_quarter")
+ retired Boolean @default(false)
+ session GameSession @relation(fields:[sessionId], references:[id], onDelete:Cascade,onUpdate:NoAction)
+ owner Corporation @relation("EstateOwner", fields:[ownerId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+ tenant Corporation? @relation("EstateTenant", fields:[tenantId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+ template ObjectType @relation(fields:[templateId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+ tile MapTile? @relation(fields:[tileId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+ orders EstateOrder[]
+ actions EstateAction[]
+ @@index([sessionId])
+ @@map("estates")
+}
+model EstateOrder {
+ perCycle Boolean @default(false) @map("per_cycle")
+ recipientId String? @db.Uuid @map("recipient_id")
+ id String @id @default(uuid()) @db.Uuid
+ estateId String @db.Uuid @map("estate_id")
+ kind String
+ status String @default("OPEN")
+ ownerId String @db.Uuid @map("owner_id")
+ price Int @default(0)
+ duration Int @default(0)
+ tileId String? @db.Uuid @map("tile_id")
+ buyerId String? @db.Uuid @map("buyer_id")
+ createdAt DateTime @default(now()) @map("created_at")
+ estate Estate @relation(fields:[estateId], references:[id], onDelete:Cascade,onUpdate:NoAction)
+ owner Corporation @relation("EstateSeller",fields:[ownerId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ buyer Corporation? @relation("EstateBuyer",fields:[buyerId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ tile MapTile? @relation(fields:[tileId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ @@map("estate_orders")
+}
+model EstateAction {
+ beforeState Json? @map("before_state")
+ afterRevision Int? @map("after_revision")
+ sessionId String @db.Uuid @map("session_id")
+ operationKey String @map("operation_key")
+ actor String
+ payload String
+ estateId String @db.Uuid @map("estate_id")
+ session GameSession @relation(fields:[sessionId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ estate Estate @relation(fields:[estateId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ @@id([sessionId,operationKey])
+ @@map("estate_actions")
+}
+model EstatePatentVersion {
+ id String @id @default(uuid()) @db.Uuid
+ patentId String @db.Uuid @map("patent_id")
+ sessionId String @db.Uuid @map("session_id")
+ corporationId String @db.Uuid @map("corporation_id")
+ estateId String? @db.Uuid @map("estate_id")
+ category String
+ name String
+ description String
+ bonus Int
+ active Boolean
+ effectiveQuarter Int @map("effective_quarter")
+ lastQuarter Int? @map("last_quarter")
+ actor String
+ version Int
+ createdAt DateTime @default(now()) @map("created_at")
+ session GameSession @relation(fields:[sessionId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ corporation Corporation @relation(fields:[corporationId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ estate Estate? @relation(fields:[estateId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ @@unique([patentId,version])
+ @@index([sessionId])
+ @@map("estate_patent_versions")
+}
+model DelegatedSession {
+ id String @id @default(uuid()) @db.Uuid
+ sessionId String @db.Uuid @map("session_id")
+ tokenHash String @unique @map("token_hash")
+ parentHash String @map("parent_hash")
+ actor String
+ role ServiceRole
+ slot Int
+ expiresAt DateTime @map("expires_at")
+ revokedAt DateTime? @map("revoked_at")
+ session GameSession @relation(fields:[sessionId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ audit DelegationAudit[]
+ @@map("delegated_sessions")
+}
+model DelegationAudit {
+ id String @id @default(uuid()) @db.Uuid
+ delegationId String @db.Uuid @map("delegation_id")
+ operation String
+ status Int
+ createdAt DateTime @default(now()) @map("created_at")
+ delegation DelegatedSession @relation(fields:[delegationId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ @@map("delegation_audit")
+}

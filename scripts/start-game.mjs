@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
-import { existsSync, readFileSync } from "node:fs";
+
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -35,16 +35,6 @@ function portBusy(port, timeoutMs = 1200) {
     socket.once("timeout", () => done(false));
     socket.once("error", () => done(false));
   });
-}
-
-function envValue(name) {
-  try {
-    const env = readFileSync(join(root, ".env"), "utf8");
-    const match = env.match(new RegExp(`^${name}="?([^"\\r\\n]+)"?`, "m"));
-    return match ? match[1].trim() : null;
-  } catch {
-    return null;
-  }
 }
 
 async function ensureDatabase() {

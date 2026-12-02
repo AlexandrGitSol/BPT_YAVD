@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Ip, Inject, Param, Patch, Post, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, Ip, Inject, Param, Patch, Post, Query, UnauthorizedException } from "@nestjs/common";
 import { PlatformService } from "./platform.service.js";
 
 type Json = Record<string, unknown>;
@@ -119,8 +119,8 @@ export class PlatformController {
   }
 
   @Get("wallets")
-  wallets(@Headers("authorization") authorization?: string) {
-    return this.platform.wallets(this.token(authorization));
+  wallets(@Headers("authorization") authorization?: string, @Query("view") view?: string) {
+    return this.platform.wallets(this.token(authorization), view === "summary");
   }
 
   @Post("wallets/transfers")
@@ -282,8 +282,8 @@ export class PlatformController {
   }
 
   @Get("map")
-  mapTiles(@Headers("authorization") authorization?: string) {
-    return this.platform.mapTiles(this.token(authorization));
+  mapTiles(@Headers("authorization") authorization?: string, @Query("number") number?: string) {
+    return this.platform.mapTiles(this.token(authorization), number);
   }
 
   @Post("map/seed")

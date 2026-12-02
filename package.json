@@ -60,12 +60,14 @@
     "@types/pg": "^8.23.1",
     "concurrently": "^10.0.6",
     "eslint": "^9.14.0",
-    "pg": "^8.23.1",
     "playwright-core": "^1.65.2",
     "prettier": "^3.3.3",
-    "prisma": "^5.22.0",
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.46.1",
     "vitest": "^5.0.4"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "prisma": "^5.22.0"
   }
 }

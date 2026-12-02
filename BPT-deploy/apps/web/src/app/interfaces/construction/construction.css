@@ -1,0 +1,358 @@
+.construction-building-art {
+  flex: 0 0 91px;
+  width: 91px;
+  height: 91px;
+  display: block;
+  border-radius: 8px;
+  background-color: #edf7f5;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  object-fit: cover;
+}
+.construction-building-art--generic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #40a89c;
+}
+.construction-building-art--generic svg {
+  width: 40%;
+  height: 40%;
+}
+.construction-catalog-item {
+  min-height: 166px;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+.construction-catalog-item > span:last-child { padding-right: 48px; }
+.construction-owned-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 36px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: #e2f5e8;
+  color: #087f48;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.construction-owned-badge--selected { position: static; flex: 0 0 auto; margin-left: auto; }
+.construction-catalog-item .construction-building-art {
+  flex-basis: 120px;
+  width: 120px;
+  height: 120px;
+}
+.construction-catalog-item:focus-visible {
+  outline: 3px solid #40a89c;
+  outline-offset: 2px;
+}
+.construction-form label,
+.construction-form-row {
+  min-height: 60px;
+  display: grid;
+  grid-template-columns: 245px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  color: #61759b;
+  font-size: 18px;
+}
+.construction-type-picker > span {
+  display: block;
+  margin-bottom: 8px;
+  color: #61759b;
+  font-size: 18px;
+}
+.construction-selected-type {
+  width: 100%;
+  min-height: 100px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px 8px 8px;
+  border: 1px solid #b7d5fa;
+  border-radius: 8px;
+  background: #f8fbfa;
+  color: #081936;
+  text-align: left;
+  cursor: pointer;
+}
+.construction-selected-type:hover { border-color: #40a89c; background: #edf7f5; }
+.construction-selected-type:focus-visible,
+.construction-picker-dialog button:focus-visible {
+  outline: 3px solid #40a89c;
+  outline-offset: 2px;
+}
+.construction-selected-type .construction-building-art {
+  flex-basis: 82px;
+  width: 82px;
+  height: 82px;
+}
+.construction-selected-type-copy { min-width: 0; flex: 1; }
+.construction-selected-type-copy strong,
+.construction-selected-type-copy small {
+  display: block;
+  line-height: 1.25;
+}
+.construction-selected-type-copy strong { font-size: 22px; font-weight: 800; }
+.construction-selected-type-copy small { margin-top: 6px; color: #168b55; font-size: 17px; }
+.construction-selected-type-copy small.is-negative,
+.construction-form-row strong.is-negative { color: #e11d48; }
+.construction-selected-type-action { display: flex; align-items: center; gap: 4px; color: #40a89c; font-size: 18px; font-weight: 700; }
+.construction-selected-type .construction-owned-badge--selected + .construction-selected-type-action { margin-left: 4px; }
+.construction-deal-actions { display: flex; gap: 10px; margin-top: 15px; }
+.construction-deal-actions button, .construction-sale-confirm {
+  min-height: 64px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 180ms ease, transform 180ms ease;
+}
+.construction-deal-actions button:hover:not(:disabled), .construction-sale-confirm:hover:not(:disabled) { transform: translateY(-2px); }
+.construction-deal-actions button:disabled, .construction-sale-confirm:disabled { background: #cbd9dc; cursor: not-allowed; }
+.construction-deal-actions button:focus-visible, .construction-sale-confirm:focus-visible { outline: 3px solid #071632; outline-offset: 2px; }
+.construction-purchase-action { flex: 1.25; background: #40a89c; }
+.construction-purchase-action:hover:not(:disabled) { background: #278f84; }
+.construction-sale-action { flex: 1; background: #d83f4d; }
+.construction-sale-action:hover:not(:disabled), .construction-sale-confirm:hover:not(:disabled) { background: #b92e3d; }
+.construction-sale-dialog {
+  width: min(520px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  padding: 24px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 24px 80px #07163255;
+}
+.construction-sale-team, .construction-sale-reference, .construction-sale-hint { color: #61759b; font-size: 15px; }
+.construction-sale-team { margin-bottom: 18px; }
+.construction-sale-dialog label { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 12px; margin-top: 12px; color: #61759b; font-size: 16px; }
+.construction-sale-dialog input { width: 100%; height: 46px; padding: 0 12px; border: 1px solid #d0e7e3; border-radius: 7px; color: #071632; font-size: 18px; font-weight: 700; }
+.construction-sale-dialog input:focus { border-color: #40a89c; outline: 3px solid #40a89c22; }
+.construction-sale-reference { margin-top: 10px; }
+.construction-sale-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding: 14px; border-radius: 7px; background: #edf7f5; font-size: 16px; font-weight: 700; }
+.construction-sale-total strong { color: #071632; font-size: 22px; }
+.construction-sale-hint { margin-top: 9px; }
+.construction-sale-error { margin-top: 10px; color: #bd2333; font-size: 14px; }
+.construction-sale-confirm { width: 100%; margin-top: 20px; background: #d83f4d; }
+.construction-picker-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #071632a6;
+}
+.construction-picker-dialog {
+  width: min(760px, 100%);
+  max-height: min(720px, calc(100dvh - 40px));
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 22px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 24px 80px #07163255;
+}
+.construction-picker-dialog::-webkit-scrollbar { display: none; }
+.construction-picker-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.construction-picker-header h2 { color: #081936; font-size: 26px; font-weight: 800; }
+.construction-picker-header button { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 6px; color: #61759b; cursor: pointer; }
+.construction-picker-header button:hover { background: #edf7f5; }
+.construction-picker-filters {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  margin: 0 -2px 16px;
+  padding: 2px 2px 7px;
+  scrollbar-width: none;
+}
+.construction-picker-filters::-webkit-scrollbar { display: none; }
+.construction-picker-filters button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px;
+  border: 1px solid #d0e7e3;
+  border-radius: 6px;
+  background: #f8fbfa;
+  color: #61759b;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.construction-picker-filters button:hover { border-color: #8ccbc4; color: #40a89c; }
+.construction-picker-filters button.is-active { border-color: #40a89c; background: #40a89c; color: #fff; }
+.construction-resource-panel {
+  margin: -22px -25px 20px;
+  padding: 19px 25px 22px;
+  border-bottom: 1px solid #d0e7e3;
+  background: #edf7f5;
+}
+.construction-resource-panel h2 { color: #071632; font-size: 29px; font-weight: 800; }
+.construction-catalog-filters { gap: 9px; margin: 13px 0 0; padding: 0 0 2px; }
+.construction-catalog-filters button {
+  min-height: 62px;
+  gap: 8px;
+  padding: 0 17px;
+  font-size: 19px;
+}
+.construction-picker-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.construction-picker-grid button {
+  position: relative;
+  min-width: 0;
+  min-height: 122px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid #d0e7e3;
+  border-radius: 8px;
+  background: #fff;
+  color: #081936;
+  text-align: left;
+  cursor: pointer;
+}
+.construction-picker-grid button:hover { border-color: #8ccbc4; background: #f8fbfa; }
+.construction-picker-grid button.is-selected { border-color: #40a89c; background: #edf7f5; }
+.construction-picker-grid .construction-building-art { flex-basis: 98px; width: 98px; height: 98px; }
+.construction-picker-grid button > span:nth-child(2) { min-width: 0; }
+.construction-picker-grid strong,
+.construction-picker-grid small,
+.construction-picker-grid b { display: block; line-height: 1.2; }
+.construction-picker-grid strong { font-size: 18px; font-weight: 800; }
+.construction-picker-grid small { margin-top: 5px; color: #168b55; font-size: 14px; }
+.construction-picker-grid b { margin-top: 7px; color: #40a89c; font-size: 17px; }
+.construction-picker-check { position: absolute; top: 9px; right: 9px; color: #40a89c; }
+@media (max-width: 600px) {
+  .construction-picker-dialog { padding: 14px; }
+  .construction-picker-grid { grid-template-columns: 1fr; }
+  .construction-picker-grid button { min-height: 96px; }
+  .construction-picker-grid .construction-building-art { flex-basis: 75px; width: 75px; height: 75px; }
+  .construction-sale-dialog { padding: 16px; }
+  .construction-sale-dialog label { grid-template-columns: 1fr; gap: 5px; font-size: 13px; }
+  .construction-sale-total { font-size: 13px; }
+  .construction-sale-total strong { font-size: 18px; }
+}
+.construction-form label > span,
+.construction-form-row > span {
+  line-height: 1.2;
+}
+.construction-form input,
+.construction-form-row strong {
+  width: 100%;
+  min-width: 0;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border: 1px solid #d0e7e3;
+  border-radius: 8px;
+  background: #fff;
+  color: #071632;
+  font-size: 21px;
+  font-weight: 800;
+  outline: none;
+}
+.construction-form input:focus {
+  border-color: #40a89c;
+  box-shadow: 0 0 0 3px #40a89c22;
+}
+.construction-form-row strong {
+  border-color: transparent;
+  background: #edf7f5;
+}
+.construction-total {
+  color: #071632;
+}
+.construction-brand .lobby-mark-image { height: 72px; }
+.construction-catalog { max-height: 600px; overflow-y: auto; padding-right: 5px; scrollbar-color: #d0e7e3 transparent; }
+
+@media (max-width: 767px) {
+  .construction-page { padding: 0; }
+  .construction-page .construction-header { height: 70px; }
+  .construction-page .construction-header-inner { padding: 0 12px; }
+  .construction-brand .lobby-mark-image { height: 30px; }
+  .construction-page .construction-header-divider { height: 35px; margin-left: 10px; }
+  .construction-page .construction-header-title { min-width: 0; margin-left: 10px; padding-right: 67px; }
+  .construction-page .construction-header-title h1 { font-size: 20px; line-height: 22px; letter-spacing: -0.03em; }
+  .construction-page .construction-header-title p { margin-top: 2px; font-size: 11px; }
+  .construction-page .construction-clock { top: 6px; right: 8px; width: 57px; height: 57px; border-width: 5px; }
+  .construction-page .construction-clock p:first-child { font-size: 9px; }
+  .construction-page .construction-clock p:last-child { margin-top: 3px; font-size: 13px; }
+  .construction-page .construction-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
+  .construction-page .construction-teams { height: auto; padding: 10px; }
+  .construction-page .construction-teams > label { height: 38px; gap: 7px; padding: 0 9px; }
+  .construction-page .construction-teams > label svg { width: 17px; height: 17px; }
+  .construction-page .construction-teams > label input { font-size: 13px; }
+  .construction-page .construction-team-list { display: flex; height: 64px; gap: 7px; overflow-x: auto; overflow-y: hidden; margin-top: 8px; }
+  .construction-page .construction-team-row { flex: 0 0 158px; width: 158px; height: 59px; border: 1px solid #d0e7e3; border-radius: 8px; }
+  .construction-page .construction-team-row[aria-current="true"] { border-color: #40a89c; }
+  .construction-page .construction-team-row > span.absolute { display: none; }
+  .construction-page .construction-team-art { margin-left: 6px; }
+  .construction-page .construction-team-glyph { width: 39px; height: 39px; border-radius: 6px; }
+  .construction-page .construction-team-glyph > div { transform: scale(.5); }
+  .construction-page .construction-team-copy { margin-left: 6px; }
+  .construction-page .construction-team-copy strong { font-size: 11px; }
+  .construction-page .construction-team-copy small { margin-top: 3px; font-size: 9px; }
+  .construction-page .construction-team-chevron { width: 15px; height: 15px; margin-right: 4px; }
+  .construction-page .construction-workspace { height: auto; min-height: 480px; overflow: visible; padding: 14px; }
+  .construction-page .construction-resource-panel { margin: -14px -14px 14px; padding: 13px 14px; }
+  .construction-page .construction-resource-panel h2 { font-size: 18px; }
+  .construction-page .construction-catalog-filters { gap: 5px; margin-top: 9px; }
+  .construction-page .construction-catalog-filters button { min-height: 34px; gap: 4px; padding: 0 8px; font-size: 11px; }
+  .construction-page .construction-catalog-filters button svg { width: 14px; height: 14px; }
+  .construction-page .construction-workspace h3 { font-size: 18px; }
+  .construction-page .construction-catalog { max-height: none; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-right: 0; }
+  .construction-page .construction-catalog-item { min-height: 102px; gap: 9px; padding: 7px; }
+  .construction-page .construction-catalog-item .construction-building-art { flex-basis: 72px; width: 72px; height: 72px; }
+  .construction-page .construction-catalog-item strong { font-size: 15px; }
+  .construction-page .construction-catalog-item b { margin-top: 3px; font-size: 17px; }
+  .construction-page .construction-catalog-item small { margin-top: 2px; font-size: 11px; }
+  .construction-page .construction-form-heading { flex-wrap: wrap; gap: 5px 12px; }
+  .construction-page .construction-form-heading button { font-size: 13px; }
+  .construction-page .construction-form-heading button svg { width: 17px; height: 17px; }
+  .construction-page .construction-form-heading h2 { font-size: 18px; }
+  .construction-page .construction-form { gap: 7px; }
+  .construction-page .construction-type-picker > span { margin-bottom: 5px; font-size: 13px; }
+  .construction-page .construction-selected-type { min-height: 72px; gap: 9px; padding: 6px; }
+  .construction-page .construction-selected-type .construction-building-art { flex-basis: 56px; width: 56px; height: 56px; }
+  .construction-page .construction-selected-type-copy strong { font-size: 15px; }
+  .construction-page .construction-selected-type-copy small { font-size: 11px; }
+  .construction-page .construction-selected-type-action { font-size: 11px; }
+  .construction-page .construction-selected-type-action svg { width: 15px; height: 15px; }
+  .construction-page .construction-form label,
+  .construction-page .construction-form-row { min-height: 46px; grid-template-columns: minmax(0, 110px) minmax(0, 1fr); gap: 7px; font-size: 12px; }
+  .construction-page .construction-form input,
+  .construction-page .construction-form-row strong { height: 38px; padding: 0 9px; font-size: 14px; }
+  .construction-page .construction-form + p,
+  .construction-page .construction-total + p { font-size: 11px; }
+  .construction-page .construction-total { padding: 12px; }
+  .construction-page .construction-total h4 { font-size: 15px; }
+  .construction-page .construction-total > div { margin-top: 5px; font-size: 12px; }
+  .construction-page .construction-total strong { font-size: 17px; }
+  .construction-page .construction-deal-actions { flex-direction: column; gap: 7px; }
+  .construction-page .construction-deal-actions button { min-height: 46px; font-size: 14px; }
+  .construction-page .construction-deal-actions button svg { width: 18px; height: 18px; }
+  .construction-page .construction-owned-badge { top: 7px; right: 7px; height: 22px; min-width: 30px; font-size: 11px; }
+  .construction-page .construction-owned-badge svg { width: 13px; height: 13px; }
+  .construction-page .construction-catalog-item > span:last-child { padding-right: 38px; }
+  .construction-page .construction-owned-badge--selected { top: auto; right: auto; }
+}

@@ -120,6 +120,9 @@ try {
   await executor.getByRole("button", { name: "Отправить на проверку" }).click();
   await customer.getByRole("button", { name: "Подтвердить и оплатить" }).click();
   await customer.getByText(/Оплачен · 490/).waitFor();
+  await customer.getByRole("button", { name: "Счета", exact: true }).click();
+  await customer.getByRole("button", { name: "Выбрать получателя" }).click();
+  await customer.getByRole("combobox").getByRole("option", {name: /Вера/}).waitFor({state:"attached"});
   await customer.setViewportSize({ width: 390, height: 844 });
   for (const section of ["Достижения", "Уведомления"]) {
     await customer.getByRole("navigation", { name: "Разделы платформы" }).getByRole("button", { name: section, exact: true }).click();

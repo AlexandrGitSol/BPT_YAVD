@@ -1,0 +1,26 @@
+.bpt-events-page { display: grid; align-content: start; gap: 14px; }
+.bpt-events-card { border: 1px solid #d3e5e3; border-radius: 8px; background: #fff; padding: 16px; }
+.bpt-events-card-head { display: flex; align-items: center; gap: 12px; }
+.bpt-events-art { flex:0 0 74px; width:74px; height:74px; object-fit:contain; background:#edf7f5; border-radius:7px; }
+.bpt-events-card-head div { min-width: 0; flex: 1; }
+.bpt-events-card-head small, .bpt-events-card > small { color: #667d9d; font-size: 12px; }
+.bpt-events-card h3 { margin: 2px 0 0; color: #071632; font-size: 17px; line-height: 1.2; }
+.bpt-events-state { color: #168c82; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.bpt-events-card p { margin: 14px 0 0; color: #48607f; line-height: 1.45; }
+.bpt-events-card p strong { color: #071632; }
+.bpt-events-card .bpt-events-own { color: #087a69; font-weight: 700; }
+.bpt-events-progress { height: 9px; overflow: hidden; margin: 16px 0 6px; border-radius: 8px; background: #e4eeee; }
+.bpt-events-progress div { height: 100%; background: #3da89f; transition: width 300ms ease; }
+.bpt-events-form { display: grid; gap: 8px; margin-top: 16px; }
+.bpt-events-form label { color: #547093; font-size: 13px; }
+.bpt-events-form > div { display: flex; gap: 8px; }
+.bpt-events-form input { width: 100%; min-width: 0; border: 1px solid #c9dfdf; border-radius: 6px; padding: 10px 12px; font-size: 16px; }
+.bpt-events-form button { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; border-radius: 6px; background: #3da89f; color: white; padding: 0 14px; font-weight: 700; }
+.bpt-events-form button:disabled { opacity: .45; }
+.bpt-events-form .bpt-events-notice,.bpt-events-form .bpt-events-error { margin:0; font-size:13px; }
+.bpt-events-link { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: #168c82; font-weight: 700; }
+.bpt-events-permits { display: flex; align-items: center; gap: 10px; color: #0d7168; background: #e8f5f2; border-radius: 8px; padding: 13px 16px; }
+.bpt-events-notice, .bpt-events-error { margin: 0; border-radius: 6px; padding: 10px 12px; }
+.bpt-events-notice { background: #e8f5f2; color: #0d7168; }
+.bpt-events-error { background: #fff0ef; color: #b5232f; }
+@media(max-width:390px) { .bpt-events-art { flex-basis:56px; width:56px; height:56px; } .bpt-events-card-head { gap:8px; } .bpt-events-state { font-size:11px; white-space:normal; text-align:right; } }

@@ -93,6 +93,34 @@ try {
     const balances = await mixed("investor-accounts", session.token);
     assert.deepEqual(balances.map(row => row.balance), Array(10).fill(10000));
     console.log("100 инвестиций, 630 чтений карты, 10 обновлений проектора за", Math.round(performance.now()-mixedStart), "мс");
+    for (const paths of [["map", "portfolio", "notifications", "wallets"], ["map?number=1", "portfolio", "notifications", "wallets?view=summary"]]) {
+      const samples = paths.map(() => []);
+      const failures = {};
+      const begin = performance.now();
+      const until = begin + 30000;
+      await Promise.all(tokens.map(async (token, index) => {
+        let turn = index;
+        while (performance.now() < until) {
+          const route = turn++ % paths.length;
+          const sent = performance.now();
+          try {
+            const r = await fetch("http://127.0.0.1:3101/api/" + paths[route], {headers:{authorization:"Bearer " + token}, signal:AbortSignal.timeout(60000)});
+            await r.arrayBuffer();
+            if (!r.ok) throw Error("HTTP " + r.status);
+            samples[route].push(performance.now()-sent);
+          } catch (error) {
+            failures[error.message] = (failures[error.message] || 0) + 1;
+          }
+        }
+      }));
+      const elapsed = (performance.now()-begin)/1000;
+      const total = samples.flat().length;
+      console.log(JSON.stringify({ elapsed, total, successfulRps: total/elapsed, failures, connected:sockets.filter(s=>s.connected).length, routes:paths.map((path,i)=>{
+        const times=samples[i].sort((a,b)=>a-b);
+        return {path,n:times.length,p50:times[Math.floor(times.length*.5)],p95:times[Math.floor(times.length*.95)],p99:times[Math.floor(times.length*.99)]};
+      }) }));
+      assert.equal(Object.keys(failures).length, 0);
+    }
     console.log("630 одновременных запросов, p95", Math.round(timings.sort((a,b) => a.ms-b.ms)[598].ms), "мс");
   }
   console.log("Импорт 630 участников и вход игроков, инвесторов и суперадминистратора прошли.");

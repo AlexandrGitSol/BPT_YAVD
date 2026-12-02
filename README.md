@@ -13,16 +13,19 @@
 
 ## Быстрый старт
 
-Самый простой путь — **`start-game.bat`** (двойной клик): поднимет базу, приложение и
-туннель, создаст сессию, если её нет, и напечатает ссылку и коды всех ролей.
+Для Ubuntu VPS используйте [инструкцию по деплою через Docker Compose](./DEPLOY.md).
 
-Остановить: **`stop-game.bat`**. Только коды (без запуска): **`admin-code.bat`**.
+На Windows откройте **Запустить платформу.bat**. Для остановки используйте **Остановить платформу.bat**. Коды показывает **Коды всех ролей.bat**.
+
+[Пошаговая инструкция для организатора](./ЗАПУСК.md)
 
 Вручную:
 
 ```bash
 npm install
-copy .env.example .env      # затем заполнить SESSION_SECRET и PLAYER_JOIN_CODE_PEPPER
+copy .env.example .env      # заполнить SESSION_SECRET и PLAYER_JOIN_CODE_PEPPER
+# Для локальной разработки укажите DATABASE_URL с БД skyline_dev на 127.0.0.1:5432.
+# Раскомментируйте SHADOW_DATABASE_URL и TEST_DATABASE_URL для миграций и тестов.
 docker start skyline-pg     # PostgreSQL на localhost:5432
 npm run db:create           # создать skyline_dev / skyline_test / skyline_shadow
 npm run prisma:generate

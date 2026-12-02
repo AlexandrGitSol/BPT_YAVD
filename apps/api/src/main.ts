@@ -19,6 +19,8 @@ async function bootstrap() {
     "http://localhost:8081",
     "http://127.0.0.1:8081",
   ];
+  const publicOrigin = process.env.SKYLINE_PUBLIC_BASE_URL;
+  if (publicOrigin) localOrigins.push(new URL(publicOrigin).origin);
   const platform = app.get(PlatformService);
   app.use(async (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => {
     const bearer = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
@@ -53,7 +55,7 @@ async function bootstrap() {
   });
 
   const port = Number(process.env.PORT ?? 3001);
-  await app.listen(port, "127.0.0.1");
+  await app.listen(port, process.env.API_HOST ?? "127.0.0.1");
 }
 
 void bootstrap();

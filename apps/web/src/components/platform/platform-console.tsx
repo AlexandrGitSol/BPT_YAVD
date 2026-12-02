@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, BadgeCheck, Briefcase, Building2, Coins, GraduationCap, Handshake,
   KeyRound, Landmark, Map as MapIcon, Megaphone, Newspaper, RefreshCw, Send,
@@ -169,12 +169,14 @@ function Row({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#eef5f4] px-3 py-2 text-sm">{children}</div>;
 }
 
-function usePlatformData(load: () => Promise<unknown>) {
+function usePlatformData(load: () => Promise<unknown>, scope?: "general" | "inventory" | "wallets") {
   useEffect(() => {
     let live = true;
     let pending = false;
     let running = false;
-    const refresh = async () => {
+    const refresh = async (event?: Event) => {
+      const changes: string[] | undefined = (event as CustomEvent | undefined)?.detail;
+      if (scope && changes && !changes.includes("all") && (scope === "general" || !changes.includes("funds"))) return;
       if (running) { pending = true; return; }
       running = true;
       do {
@@ -186,7 +188,7 @@ function usePlatformData(load: () => Promise<unknown>) {
     void refresh();
     window.addEventListener("bpt:data-changed", refresh);
     return () => { live = false; window.removeEventListener("bpt:data-changed", refresh); };
-  }, [load]);
+  }, [load, scope]);
 }
 
 export function PlatformConsole() {
@@ -219,9 +221,11 @@ export function PlatformConsole() {
     if (!access) return;
     const socket = platformSocket(access.token);
     let timer: number | undefined;
-    const refresh = () => {
+    const changes = new Set<string>();
+    const refresh = (payload?: { change?: string }) => {
+      changes.add(payload?.change === "funds" || payload?.change === "publication" ? payload.change : "all");
       if (timer !== undefined) return;
-      timer = window.setTimeout(() => { timer = undefined; window.dispatchEvent(new Event("bpt:data-changed")); }, 200);
+      timer = window.setTimeout(() => { timer = undefined; window.dispatchEvent(new CustomEvent("bpt:data-changed", { detail: [...changes] })); changes.clear(); }, 200);
     };
     socket.on("platform:changed", refresh);
     socket.on("platform:ready", refresh);
@@ -953,14 +957,19 @@ function MapSection({ access, call, busy }: { access: Access; call: Call; busy: 
   const [buyback, setBuyback] = useState("");
   const isStaff = access.role !== "PLAYER";
 
-  const load = useCallback(async () => {
-    const [city, inventory] = await Promise.all([call<MapData>("/map"), call<EstateView>("/estates")]);
-    setData(city); setRealty(inventory);
-  }, [call]);
+  const latestCityRead = useRef(0);
+  const loadCity = useCallback(async () => {
+    const read = ++latestCityRead.current;
+    const city = await call<MapData>("/map?number=" + mapNumber);
+    if (read === latestCityRead.current) setData(city);
+  }, [call, mapNumber]);
+  const loadInventory = useCallback(() => call<EstateView>("/estates").then(setRealty), [call]);
+  const load = () => Promise.all([loadCity(), loadInventory()]);
+  usePlatformData(loadCity, "general");
+  usePlatformData(loadInventory, "inventory");
   const corp = corporation || realty?.corporations[0]?.id || "";
   const asset = realty?.assets.find(a => a.id === assetId);
   const act = (action: string, extra = {}) => void call("/estates", { method: "POST", body: { action, key: uuid(), corporationId: corp, estateId: assetId, ...extra } }).then(() => { setBuyback(""); return load(); }).catch(() => {});
-  usePlatformData(load);
 
   const visibleTiles = data?.tiles.filter(item => item.mapNumber === mapNumber) ?? [];
   return (
@@ -1202,7 +1211,7 @@ function InvestmentSection({ serviceRole, access, call, busy }: { serviceRole: S
     setCorps(await call<CorporationRow[]>("/corporations", { method: "POST", body: {} }));
     setDeals(await call<DealRow[]>("/portfolio"));
   }, [access.role, serviceRole, call]);
-  usePlatformData(load);
+  usePlatformData(load, "wallets");
 
   return (
     <>
@@ -1264,7 +1273,7 @@ function AchievementsSection({ access, call, busy }: { access: Access; call: Cal
   const isStaff = access.role !== "PLAYER";
 
   const load = useCallback(() => call<AchievementsData>("/achievements", { method: "POST", body: {} }).then(setData), [call]);
-  usePlatformData(load);
+  usePlatformData(load, "general");
   useEffect(() => {
     if (!isStaff) return;
     void call<{ teams: { id: string; name: string }[] }>("/bank/overview").then((state) => setTeams(state.teams ?? [])).catch(() => {});
@@ -1333,7 +1342,7 @@ function AchievementsSection({ access, call, busy }: { access: Access; call: Cal
 function NotificationsSection({ call }: { call: Call }) {
   const [items, setItems] = useState<NotificationRow[]>([]);
   const load = useCallback(() => call<NotificationRow[]>("/notifications").then(setItems), [call]);
-  usePlatformData(load);
+  usePlatformData(load, "general");
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between">
@@ -1399,8 +1408,9 @@ function Wallets({ call, busy }: { call: Call; busy: boolean }) {
   const [comment, setComment] = useState("");
   const [reverse, setReverse] = useState("");
   const [reason, setReason] = useState("");
-  const load = useCallback(() => call<WalletView>("/wallets").then(setData), [call]);
-  usePlatformData(load);
+  const [choosing, setChoosing] = useState(false);
+  const load = useCallback(() => call<WalletView>(choosing ? "/wallets" : "/wallets?view=summary").then(setData), [call, choosing]);
+  usePlatformData(load, "wallets");
   if (!data) return <Card>Загрузка счетов…</Card>;
   const own = data.accounts.find(a => a.id === data.own);
   const names = new Map(data.accounts.map(a => [a.id, a.name]));
@@ -1408,12 +1418,13 @@ function Wallets({ call, busy }: { call: Call; busy: boolean }) {
     <Card>
       <Title icon={Wallet}>Мой счёт</Title>
       <p>{own?.name} · {own?.balance === null ? "Неограниченный баланс" : money(own?.balance ?? 0)}</p>
-      <label className="block my-3">Получатель
+      {!choosing && <Button onClick={() => setChoosing(true)}>Выбрать получателя</Button>}
+      {choosing && <label className="block my-3">Получатель
         <select className="block w-full rounded border p-2" value={destination} onChange={event => setDestination(event.target.value)}>
           <option value="">Выберите счёт</option>
           {data.accounts.filter(a => a.id !== data.own).map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.split(":")[0]}</option>)}
         </select>
-      </label>
+      </label>}
       <Field label="Сумма" inputMode="numeric" value={amount} onChange={event => setAmount(event.target.value)} />
       <Field label="Комментарий" value={comment} onChange={event => setComment(event.target.value)} />
       <Button disabled={busy || !destination || !(Number(amount) > 0)} onClick={() => void call("/wallets/transfers", { method: "POST", body: { destination, amount: Number(amount), comment, key: uuid() } }).then(() => { setAmount(""); setComment(""); return load(); }).catch(() => {})}>Перевести</Button>
@@ -1456,7 +1467,7 @@ function Assignments({ kind, call, busy }: { kind: "PROJECT" | "OFFER"; call: Ca
   const [comments, setComments] = useState<Record<string, string>>({});
   const project = kind === "PROJECT";
   const load = useCallback(() => call<AssignmentView>("/assignments/" + kind).then(setData), [kind, call]);
-  usePlatformData(load);
+  usePlatformData(load, "general");
   const act = (id: string, action: string, extra = {}) => void call("/assignments/" + id, { method: "POST", body: { action, ...extra } }).then(load).catch(() => {});
   const labels: Record<string,string> = { ACTIVE: "В работе", OFFERED: "Предложен", DECLINED: "Отклонён", REVIEW: "На проверке", COMPLETED: project ? "Завершён" : "Оплачен", REJECTED: "Отклонён", REVERSED: "Оплата отменена" };
   return <>

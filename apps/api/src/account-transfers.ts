@@ -9,19 +9,20 @@ export function ownAccount(actor: PlatformActor) {
   return "service:" + actor.serviceRole;
 }
 
-export async function accountDirectory(tx: Prisma.TransactionClient, sessionId: string) {
+export async function accountDirectory(tx: Prisma.TransactionClient, sessionId: string, accounts?: Set<string>) {
+  const ids = (prefix: string) => accounts && [...accounts].filter(id => id.startsWith(prefix)).map(id => id.slice(prefix.length));
   const [players, corporations, services, investors] = await Promise.all([
-    tx.participant.findMany({ where: { sessionId, disqualifiedAt: null }, select: { id: true, displayName: true, personalBalance: true } }),
-    tx.corporation.findMany({ where: { sessionId }, select: { id: true, name: true, balance: true } }),
+    tx.participant.findMany({ where: { sessionId, disqualifiedAt: null, id: { in: ids("player:") } }, select: { id: true, displayName: true, personalBalance: true } }),
+    tx.corporation.findMany({ where: { sessionId, id: { in: ids("corp:") } }, select: { id: true, name: true, balance: true } }),
     tx.serviceAccount.findMany({ where: { sessionId } }),
     tx.investorAccount.findMany({ where: { sessionId } }),
   ]);
   return [
     ...players.map(p => ({ id: "player:" + p.id, name: p.displayName || p.id, balance: p.personalBalance })),
     ...corporations.map(c => ({ id: "corp:" + c.id, name: c.name, balance: c.balance })),
-    ...Object.values(ServiceRole).filter(role => role !== "INVESTOR").map(role => ({ id: "service:" + role, name: role,
+    ...Object.values(ServiceRole).filter(role => role !== "INVESTOR" && (!accounts || accounts.has("service:" + role))).map(role => ({ id: "service:" + role, name: role,
       balance: role === "BANK_ADMIN" || role === "SUPERADMIN" ? null : services.find(s => s.role === role)?.balance ?? 0 })),
-    ...investors.map(a => ({ id: "investor:" + a.number, name: "Инвестор №" + a.number, balance: a.balance })),
+    ...investors.filter(a => !accounts || accounts.has("investor:" + a.number)).map(a => ({ id: "investor:" + a.number, name: "Инвестор №" + a.number, balance: a.balance })),
   ];
 }
 

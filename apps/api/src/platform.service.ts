@@ -113,17 +113,17 @@ export class PlatformService {
   async actor(token: string): Promise<PlatformActor> {
     if (!token || token.length < 32) throw new UnauthorizedException("Токен отсутствует");
     const hash = this.tokenHash(token);
-    const [organizer, organizerSession, service, player] = await Promise.all([
+    const player = await this.db.participant.findUnique({ where: { sessionTokenHash: hash }, select: { sessionId: true, id: true, teamId: true, disqualifiedAt: true } });
+    if (player?.disqualifiedAt) throw new ForbiddenException("Участник дисквалифицирован");
+    if (player) return { role: "PLAYER", sessionId: player.sessionId, id: player.id, teamId: player.teamId };
+    const [organizer, organizerSession, service] = await Promise.all([
       this.db.gameSession.findUnique({ where: { organizerTokenHash: hash }, select: { id: true } }),
       this.db.organizerSession.findUnique({ where: { sessionTokenHash: hash }, select: { gameSessionId: true, revokedAt: true } }),
       this.db.serviceSession.findUnique({ where: { sessionTokenHash: hash }, select: { gameSessionId: true, id: true, serviceRole: true, slot: true, revokedAt: true } }),
-      this.db.participant.findUnique({ where: { sessionTokenHash: hash }, select: { sessionId: true, id: true, teamId: true, disqualifiedAt: true } }),
     ]);
     if (organizer) return { role: "ORGANIZER", sessionId: organizer.id, id: organizer.id };
     if (organizerSession && !organizerSession.revokedAt) return { role: "ORGANIZER", sessionId: organizerSession.gameSessionId, id: "organizer" };
     if (service && !service.revokedAt) return { role: "SERVICE", sessionId: service.gameSessionId, id: service.id, serviceRole: service.serviceRole, slot: service.slot };
-    if (player?.disqualifiedAt) throw new ForbiddenException("Участник дисквалифицирован");
-    if (player) return { role: "PLAYER", sessionId: player.sessionId, id: player.id, teamId: player.teamId };
     const delegated = await delegatedActor(this.db, hash);
     if (delegated) return delegated;
     throw new UnauthorizedException("Сессия устройства не найдена");
@@ -197,7 +197,8 @@ export class PlatformService {
     await this.db.notification.create({ data: { sessionId, title, body, teamId: teamId ?? null, audience } });
   }
 
-  private async publish(sessionId: string) {
+  private async publish(sessionId: string, change?: "funds" | "publication") {
+    if (!change) for (const suffix of ["all", "1", "2"]) this.pendingMaps.delete(sessionId + ":" + suffix);
     const io = (globalThis as { __skylineIo?: { sockets: { sockets: Map<string, { data: { actor?: { sessionId?: string }; token?: string; platformOnly?: boolean }; emit: (event: string, payload: unknown) => void }> } } }).__skylineIo;
     if (!io) return;
     await this.db.gameSession.update({ where: { id: sessionId }, data: { eventSequence: { increment: 1 } } });
@@ -205,7 +206,7 @@ export class PlatformService {
     for (const socket of io.sockets.sockets.values()) {
       if (socket.data.actor?.sessionId !== sessionId) continue;
       try {
-        if (socket.data.platformOnly) { socket.emit("platform:changed", {}); continue; }
+        if (socket.data.platformOnly) { socket.emit("platform:changed", { change }); continue; }
         if (lobby && socket.data.token) socket.emit("lobby:snapshot", await lobby.snapshot(socket.data.token));
       } catch { /* keep other sockets alive */ }
     }
@@ -303,15 +304,15 @@ export class PlatformService {
     return entries.map((entry) => ({ id: entry.id, teamId: entry.teamId, teamName: byTeam.get(entry.teamId) ?? "—", operationType: entry.operationType, amountSigned: entry.amountSigned, balanceAfter: entry.balanceAfter, createdAt: entry.createdAt.toISOString() }));
   }
 
-  async wallets(token: string) {
+  async wallets(token: string, summary = false) {
     const actor = await this.actor(token);
     const own = ownAccount(actor);
     const admin = own === "service:SUPERADMIN";
-    const accounts = await accountDirectory(this.db, actor.sessionId);
     const history = await this.db.accountTransfer.findMany({
       where: { sessionId: actor.sessionId, ...(admin ? {} : { OR: [{ source: own }, { destination: own }] }) },
       include: { reversal: { select: { id: true } } }, orderBy: { createdAt: "desc" }, take: 200,
     });
+    const accounts = await accountDirectory(this.db, actor.sessionId, summary ? new Set([own, ...history.flatMap(t => [t.source, t.destination])]) : undefined);
     return { own, admin, accounts: accounts.map(a => ({ id: a.id, name: a.name, ...(admin || a.id === own ? { balance: a.balance } : {}) })), history };
   }
 
@@ -328,7 +329,7 @@ export class PlatformService {
         actor: actor.role + ":" + actor.id, quarter: session.currentQuarter, operationKey: this.id(input.key, "ключ операции"),
       });
     });
-    await this.publish(actor.sessionId);
+    await this.publish(actor.sessionId, "funds");
     return result;
   }
 
@@ -773,7 +774,7 @@ export class PlatformService {
     const body = this.text(input.body, "текст публикации", 2000);
     const result = await this.db.mediaRequest.updateMany({ where: { id: this.id(id, "публикация"), sessionId: actor.sessionId, status: "PUBLISHED" }, data: { title, body } });
     if (!result.count) throw new NotFoundException("Опубликованный материал не найден");
-    await this.publish(actor.sessionId);
+    await this.publish(actor.sessionId, "publication");
     return { title, body };
   }
 
@@ -898,11 +899,21 @@ export class PlatformService {
     return result;
   }
 
-  async mapTiles(token: string) {
+  private readonly pendingMaps = new Map<string, ReturnType<PlatformService["readMap"]>>();
+  async mapTiles(token: string, number?: string) {
     const actor = await this.require(token, ["PLAYER", "SERVICE", "ORGANIZER"], ["CITYBUILD_ADMIN", "SUPERADMIN"]);
-    const tiles = await this.db.mapTile.findMany({ where: { sessionId: actor.sessionId }, orderBy: [{ mapNumber: "asc" }, { y: "asc" }, { x: "asc" }] });
-    const placements = await this.db.placementApplication.findMany({ where: { sessionId: actor.sessionId }, orderBy: { createdAt: "desc" }, take: 200 });
-    const teams = await this.db.team.findMany({ where: { sessionId: actor.sessionId }, select: { id: true, name: true } });
+    if (number !== undefined && number !== "1" && number !== "2") throw new BadRequestException("Выберите карту 1 или 2");
+    const key = actor.sessionId + ":" + (number ?? "all");
+    const pending = this.pendingMaps.get(key);
+    if (pending) return pending;
+    const read = this.readMap(actor.sessionId, number ? Number(number) : undefined);
+    this.pendingMaps.set(key, read);
+    try { return await read; } finally { if (this.pendingMaps.get(key) === read) this.pendingMaps.delete(key); }
+  }
+  private async readMap(sessionId: string, mapNumber?: number) {
+    const tiles = await this.db.mapTile.findMany({ where: { sessionId, mapNumber }, orderBy: [{ mapNumber: "asc" }, { y: "asc" }, { x: "asc" }] });
+    const placements = await this.db.placementApplication.findMany({ where: { sessionId: sessionId }, orderBy: { createdAt: "desc" }, take: 200 });
+    const teams = await this.db.team.findMany({ where: { sessionId: sessionId }, select: { id: true, name: true } });
     const byTeam = new Map(teams.map((team) => [team.id, team.name]));
     return { tiles, placements: placements.map((item) => ({ ...item, teamName: byTeam.get(item.teamId) ?? "—", createdAt: item.createdAt.toISOString(), decidedAt: item.decidedAt?.toISOString() ?? null })) };
   }
@@ -993,7 +1004,7 @@ export class PlatformService {
       await tx.corporation.update({ where: { id: corporation.id }, data: { balance: { increment: amount } } });
       return tx.investmentDeal.create({ data: { sessionId: actor.sessionId, corporationId: corporation.id, projectId, investorTeamId: team?.id, investorNumber, amount, returnPerCycle: investmentReturn(amount), cycles, idempotencyKey: key } });
     });
-    await this.publish(actor.sessionId);
+    await this.publish(actor.sessionId, "funds");
     return deal;
   }
 

@@ -14,7 +14,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-node scripts/stop-game.mjs
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\stop-platform.ps1"
 if errorlevel 1 (
   echo.
   echo [ERROR] Stop failed. Try running this file as Administrator.
