@@ -16,7 +16,9 @@ export class LobbyController {
   adminLogin(@Body() body: { code?: unknown }) {
     if (typeof body?.code !== "string") throw new BadRequestException("Введите команду или код");
     const code = body.code.trim();
-    return code === "create" ? this.lobby.createSession(code) : code.length === 43 ? this.lobby.resumeOrganizer(code) : code.length === 10 ? this.lobby.loginOrganizerCode(code) : this.lobby.loginStaff(code);
+    const creationCode = process.env.BPT_ORGANIZER_CREATE_CODE;
+    const canCreate = creationCode ? creationCode !== "create" && code === creationCode : process.env.BPT_PUBLIC_HOST !== "1" && code === "create";
+    return canCreate ? this.lobby.createSession("create") : code.length === 43 ? this.lobby.resumeOrganizer(code) : code.length === 10 ? this.lobby.loginOrganizerCode(code) : this.lobby.loginStaff(code);
   }
 
   @Post("lobby/join")

@@ -6,7 +6,8 @@ import {
   KeyRound, Landmark, Map as MapIcon, Megaphone, Newspaper, RefreshCw, Send,
   ShieldCheck, ShoppingCart, Sparkles, Trophy, Users, Wallet,
 } from "lucide-react";
-import { api, getAccess, clearAccess } from "../../lib/lobby-client";
+import { Snake } from "./snake";
+import { api, getAccess, clearAccess, platformSocket } from "../../lib/lobby-client";
 
 type Role = "ORGANIZER" | "PLAYER" | "SERVICE" | "STAFF";
 type Access = { token: string; sessionId: string; role: Role };
@@ -16,9 +17,9 @@ type ServiceRole =
   | "CITYBUILD_ADMIN" | "INSPECTOR" | "SERVICE" | "FINANCE";
 
 type TabKey =
-  | "bank" | "tenders" | "projects" | "career" | "media" | "shop" | "map"
+  | "offers" | "wallets" | "bank" | "tenders" | "projects" | "career" | "media" | "shop" | "map"
   | "science" | "professions" | "inspections" | "appeals" | "investments" | "achievements" | "staff"
-  | "notifications" | "codes";
+  | "notifications" | "settings" | "codes";
 
 const SERVICE_LABELS: Record<ServiceRole, string> = {
   SUPERADMIN: "Супер-администратор",
@@ -40,6 +41,8 @@ const SERVICE_LABELS: Record<ServiceRole, string> = {
 
 const TABS: { key: TabKey; title: string; icon: typeof Wallet; serviceRoles: ServiceRole[]; player: boolean }[] = [
   { key: "bank", title: "Банк", icon: Landmark, serviceRoles: ["BANK_ADMIN", "SUPERADMIN", "FINANCE"], player: true },
+  { key: "wallets", title: "Счета", icon: Wallet, serviceRoles: Object.keys(SERVICE_LABELS) as ServiceRole[], player: true },
+  { key: "offers", title: "Офферы", icon: Handshake, serviceRoles: Object.keys(SERVICE_LABELS) as ServiceRole[], player: true },
   { key: "tenders", title: "Тендеры", icon: Trophy, serviceRoles: ["ADMINISTRATION_ADMIN", "SUPERADMIN"], player: true },
   { key: "projects", title: "Проекты", icon: Building2, serviceRoles: ["ADMINISTRATION_ADMIN", "CITYBUILD_ADMIN", "SUPERADMIN"], player: true },
   { key: "career", title: "Карьера", icon: GraduationCap, serviceRoles: ["CAREER_ADMIN", "CAREER_HEAD", "SUPERADMIN"], player: true },
@@ -54,6 +57,7 @@ const TABS: { key: TabKey; title: string; icon: typeof Wallet; serviceRoles: Ser
   { key: "achievements", title: "Достижения", icon: Trophy, serviceRoles: ["SUPERADMIN"], player: true },
   { key: "staff", title: "Команда", icon: Users, serviceRoles: [], player: false },
   { key: "notifications", title: "Уведомления", icon: Activity, serviceRoles: [], player: true },
+  { key: "settings", title: "Настройки", icon: Landmark, serviceRoles: ["SUPERADMIN"], player: false },
   { key: "codes", title: "Коды служб", icon: KeyRound, serviceRoles: [], player: false },
 ];
 
@@ -83,14 +87,14 @@ type TransferRow = RowItem & { fromName: string; toName: string; amount: number;
 type BankData = { applications: LoanAppRow[]; loans: LoanRow[]; transfers: TransferRow[]; settings: { rateBasisPoints?: number; terms?: number[] }; teams: TeamRow[] };
 type CareerData = { jobs: (RowItem & { profession: string; level: string; salary: number })[]; applications: RowItem[] };
 type OfferRow = RowItem & { fromName: string; toName: string; profession: string; salary: number };
-type InterviewRow = RowItem & { profession: string; targetLevel: string };
-type MediaData = { prices: Record<string, number>; requests: MediaRequestRow[] };
+type InterviewRow = RowItem & { essay: string; profession: string; targetLevel: string };
+type MediaData = { publicationIncome?: number; serviceBalance?: number; prices: Record<string, number>; requests: MediaRequestRow[] };
 type ShopData = { products: (RowItem & { name: string; category: string; price: number; stock: number; active: boolean })[]; purchases: PurchaseRow[] };
-type MapData = { tiles: { id: string; x: number; y: number; district: string; status: string }[]; placements: (RowItem & { objectTypeCode: string })[] };
+type MapData = { tiles: { id: string; mapNumber: number; x: number; y: number; district: string; status: string }[]; placements: (RowItem & { objectTypeCode: string })[] };
 type AchievementsData = { items: AchievementRow[]; awards: { achievementId: string }[] };
-type CorporationRow = { id: string; name: string; balance: number; members: unknown[] };
-type DealRow = RowItem & { amount: number; returnPerCycle: number; cycles: number };
-type ServiceCodeRow = { serviceRole: ServiceRole; code: string; used: boolean; online: boolean };
+type CorporationRow = { projectPoints: number; assignments: {id: string; title: string}[]; id: string; name: string; balance: number; members: unknown[] };
+type DealRow = RowItem & { createdAt: string; project: {title: string} | null; corporation: {name: string}; paidBack: number; amount: number; returnPerCycle: number; cycles: number };
+type ServiceCodeRow = { slot: number; serviceRole: ServiceRole; code: string; used: boolean; online: boolean };
 type TenderCatalogRow = {
   id: string; number: number; category: string; title: string; budget: number;
   difficulty: string; task: string; taken: boolean; bidsCount: number;
@@ -104,15 +108,20 @@ type TenderBidRow = {
 type TenderData = { catalog: TenderCatalogRow[]; bids: TenderBidRow[] };
 type ProfessionRow = { id: string; code: string; name: string; category: string; description: string; bonus: string };
 type ProfessionTaskRow = { id: string; professionCode: string; professionName: string; level: number; number: number; task: string; answer: string; bonus: string };
-type ProfessionsData = { professions: ProfessionRow[]; tasks: ProfessionTaskRow[]; awardedAchievementIds: string[] };
+type WorkRow = { id: string; taskId: string; quarter: number; reward: number; answer: string; status: string; comment: string; participant: { displayName: string | null }; task: { task: string } };
+type ProfessionsData = { profile: { professionCode: string | null; personalBalance: number; careerLevel: number; careerProgress: number } | null; submissions: WorkRow[]; professions: ProfessionRow[]; tasks: ProfessionTaskRow[]; awardedAchievementIds: string[] };
 type AchievementRow = { id: string; code: string; title: string; description: string; playerFormula: string; checkMethod: string; confirmedBy: string; awardMode: string; points: number };
+type PatentForm = { patentId?: string; version?: number; name: string; description: string; category: string; corporationId: string; estateId: string | null; bonus: number; active: boolean; lastQuarter: number | null };
 type ScienceData = {
+  estateVersions: PatentForm[];
+  corporations: { id: string; name: string }[];
+  estates: { id: string; ownerId: string; template: { category: string; label: string } }[];
   patents: { id: string; teamName: string; name: string; industry: string; duration: number; coefficient: number; registeredQuarter: number; objectLabel: string | null }[];
   objectTypes: { code: string; label: string; category: string; incomePerCycle: number }[];
 };
 type TxRow = { id: string; teamName: string; operationType: string; amountSigned: number };
 type ProjectRow = RowItem & { title: string; teamName: string; budget: number };
-type MediaRequestRow = RowItem & { title: string; kind: string; price: number };
+type MediaRequestRow = RowItem & { refundedAt: string | null; title: string; kind: string; price: number };
 type PurchaseRow = { id: string; quantity: number; totalPrice: number };
 type InspectionRow = RowItem & { teamName: string; result: string; fineAmount: number };
 type AppealRow = RowItem & { subject: string; teamName: string; status: string };
@@ -160,14 +169,36 @@ function Row({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#eef5f4] px-3 py-2 text-sm">{children}</div>;
 }
 
+function usePlatformData(load: () => Promise<unknown>) {
+  useEffect(() => {
+    let live = true;
+    let pending = false;
+    let running = false;
+    const refresh = async () => {
+      if (running) { pending = true; return; }
+      running = true;
+      do {
+        pending = false;
+        try { await load(); } catch { /* The API client displays the error. */ }
+      } while (live && pending);
+      running = false;
+    };
+    void refresh();
+    window.addEventListener("bpt:data-changed", refresh);
+    return () => { live = false; window.removeEventListener("bpt:data-changed", refresh); };
+  }, [load]);
+}
+
 export function PlatformConsole() {
   const [access, setAccess] = useState<Access | null>(null);
+  const [delegated, setDelegated] = useState(false);
   const [serviceRole, setServiceRole] = useState<ServiceRole | null>(null);
   const [tab, setTab] = useState<TabKey>("notifications");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    setDelegated(!!sessionStorage.getItem("bpt-service-mode"));
     const stored = getAccess();
     if (!stored) { setError("Войдите в сессию"); return; }
     setAccess(stored);
@@ -183,6 +214,19 @@ export function PlatformConsole() {
       })
       .catch((cause) => setError(cause instanceof Error ? cause.message : "Не удалось загрузить сессию"));
   }, []);
+
+  useEffect(() => {
+    if (!access) return;
+    const socket = platformSocket(access.token);
+    let timer: number | undefined;
+    const refresh = () => {
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => { timer = undefined; window.dispatchEvent(new Event("bpt:data-changed")); }, 200);
+    };
+    socket.on("platform:changed", refresh);
+    socket.on("platform:ready", refresh);
+    return () => { window.clearTimeout(timer); socket.disconnect(); };
+  }, [access]);
 
   const call = useCallback(async <T,>(path: string, options: { method?: string; body?: unknown } = {}) => {
     if (!access) throw new Error("Нет доступа");
@@ -204,7 +248,18 @@ export function PlatformConsole() {
 
   return (
     <main className="min-h-svh bg-[#f1f1f1] text-[#071632]">
-      <div className="mx-auto min-h-svh max-w-[900px] bg-[#fbfdfd]">
+      {access && <Snake account={access.sessionId + ":" + (serviceRole ?? access.role)} />}
+      <div className="mx-auto min-h-svh max-w-[900px] bg-[#fbfdfd] pb-14">
+        {delegated && <aside className="flex items-center justify-between bg-amber-100 px-4 py-2">
+          <strong>Режим службы · {caption}</strong>
+          <button onClick={async () => {
+            if (access) {
+              try { await api("/admin/delegation/return", { method: "POST", token: access.token }); }
+              catch (cause) { setError(cause instanceof Error ? cause.message : "Ошибка возврата"); return; }
+            }
+            sessionStorage.removeItem("bpt-service-mode"); window.location.reload();
+          }}>Вернуться в суперадмин</button>
+        </aside>}
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[#e2ecf0] bg-white px-4 py-3">
           <div>
             <div className="text-lg font-extrabold leading-none">БПТ</div>
@@ -216,9 +271,9 @@ export function PlatformConsole() {
           </div>
         </header>
 
-        <nav className="flex gap-1 overflow-x-auto border-b border-[#e2ecf0] bg-white px-2 py-2">
+        <nav aria-label="Разделы платформы" className="sticky top-12 z-[9] flex gap-1 overflow-x-auto border-b border-[#236c63] bg-[#287f72] px-2 py-2">
           {visibleTabs.map(({ key, title, icon: Icon }) => (
-            <button key={key} onClick={() => setTab(key)} className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${tab === key ? "bg-[#40a89c] text-white" : "text-[#61759b] hover:bg-[#f2faf8]"}`}>
+            <button key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)} className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${tab === key ? "bg-white text-[#184f47]" : "text-white hover:bg-[#236c63]"}`}>
               <Icon size={14} />{title}
             </button>
           ))}
@@ -228,19 +283,23 @@ export function PlatformConsole() {
           {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</p>}
           {!access ? <Card><Empty>Войдите, чтобы открыть панель</Empty></Card> : (
             <>
+              {tab === "settings" && <EconomySettings call={call} busy={busy} />}
+              {tab === "wallets" && <Wallets call={call} busy={busy} />}
               {tab === "bank" && <BankSection access={access} call={call} busy={busy} />}
               {tab === "tenders" && <TendersSection access={access} call={call} busy={busy} />}
-              {tab === "projects" && <ProjectsSection access={access} call={call} busy={busy} />}
+              {tab === "offers" && <Assignments key="offers" kind="OFFER" call={call} busy={busy} />}
+              {tab === "projects" && <><Assignments kind="PROJECT" call={call} busy={busy} /><ProjectsSection access={access} call={call} busy={busy} /></>}
               {tab === "career" && <CareerSection access={access} call={call} busy={busy} />}
-              {tab === "professions" && <ProfessionsSection access={access} call={call} />}
-              {tab === "media" && <MediaSection access={access} call={call} busy={busy} />}
+              {tab === "professions" && <ProfessionsSection canReview={access.role === "ORGANIZER" || serviceRole === "SUPERADMIN" || serviceRole === "CAREER_ADMIN"} access={access} call={call} />}
+              {tab === "media" && <MediaSection canRefund={access.role === "ORGANIZER" || serviceRole === "SUPERADMIN"} access={access} call={call} busy={busy} />}
               {tab === "shop" && <ShopSection access={access} call={call} busy={busy} />}
               {tab === "map" && <MapSection access={access} call={call} busy={busy} />}
               {tab === "science" && <ScienceSection call={call} />}
               {tab === "inspections" && <InspectionSection call={call} busy={busy} />}
               {tab === "appeals" && <AppealsSection access={access} call={call} busy={busy} />}
-              {tab === "investments" && <InvestmentSection access={access} call={call} busy={busy} />}
+              {tab === "investments" && <InvestmentSection serviceRole={serviceRole} access={access} call={call} busy={busy} />}
               {tab === "achievements" && <AchievementsSection access={access} call={call} busy={busy} />}
+              {tab === "staff" && <Roster call={call} />}
               {tab === "notifications" && <NotificationsSection call={call} />}
               {tab === "codes" && <CodesSection call={call} busy={busy} />}
             </>
@@ -273,7 +332,7 @@ function BankSection({ access, call, busy }: { access: Access; call: Call; busy:
     if (result?.settings?.rateBasisPoints !== undefined) setRate(String(result.settings.rateBasisPoints));
   }, [call, isStaff]);
 
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   return (
     <>
@@ -404,7 +463,7 @@ function TendersSection({ access, call, busy }: { access: Access; call: Call; bu
   const isStaff = access.role !== "PLAYER";
 
   const load = useCallback(() => call<TenderData>("/city-tenders").then(setData), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   const categories = useMemo(() => ["Все", ...new Set((data?.catalog ?? []).map((item) => item.category))], [data]);
   const visible = (data?.catalog ?? []).filter((item) => category === "Все" || item.category === category);
@@ -488,7 +547,7 @@ function ProjectsSection({ access, call, busy }: { access: Access; call: Call; b
   const isStaff = access.role !== "PLAYER";
 
   const load = useCallback(() => call<ProjectRow[]>("/projects").then(setItems), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   return (
     <>
@@ -543,7 +602,7 @@ function CareerSection({ access, call, busy }: { access: Access; call: Call; bus
     setOffers(await call<OfferRow[]>("/career/offers", { method: "POST", body: {} }));
     setInterviews(await call<InterviewRow[]>("/career/interviews", { method: "POST", body: {} }));
   }, [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   return (
     <>
@@ -618,7 +677,7 @@ function CareerSection({ access, call, busy }: { access: Access; call: Call; bus
           {interviews.map((item) => (
             <Row key={item.id}>
               <span className="font-semibold">{item.teamName}</span>
-              <span className="text-xs text-[#61759b]">{item.profession} → {item.targetLevel}</span>
+              <span className="text-xs text-[#61759b]">{item.profession} · {item.targetLevel}</span><p>{item.essay}</p>
               <span className="rounded bg-[#eef5f4] px-2 py-0.5 text-xs font-bold">{item.status}</span>
               {isStaff && item.status === "PENDING" && (
                 <span className="flex gap-1">
@@ -636,7 +695,7 @@ function CareerSection({ access, call, busy }: { access: Access; call: Call; bus
 
 /* ---------------- Профессии и задания ---------------- */
 
-function ProfessionsSection({ access, call }: { access: Access; call: Call }) {
+function ProfessionsSection({ canReview, access, call }: { canReview: boolean; access: Access; call: Call }) {
   const [data, setData] = useState<ProfessionsData | null>(null);
   const [professionCode, setProfessionCode] = useState("");
   const [level, setLevel] = useState(0);
@@ -646,12 +705,24 @@ function ProfessionsSection({ access, call }: { access: Access; call: Call }) {
   const load = useCallback(() => {
     return call<ProfessionsData>("/professions", { method: "POST", body: { ...(professionCode ? { professionCode } : {}), ...(level ? { level } : {}) } }).then(setData);
   }, [call, professionCode, level]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
+  const [essay, setEssay] = useState("");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [comments, setComments] = useState<Record<string, string>>({});
+  const [submittedInterview, setSubmittedInterview] = useState(false);
+  const levels = ["Junior", "Middle", "Senior"];
+  const profile = data?.profile;
   const current = data?.professions.find((p) => p.code === professionCode);
 
   return (
     <>
+      {profile && <Card>
+        <Title icon={GraduationCap}>Моя карьера</Title>
+        <p>{levels[profile.careerLevel - 1]} · {data?.professions.find(p => p.code === profile.professionCode)?.name ?? "Профессия ещё не назначена"}</p>
+        {profile.careerLevel < 3 && <label>До повышения · {profile.careerProgress}/2 <progress max={2} value={profile.careerProgress} /></label>}
+        <p>Личный баланс · {money(profile.personalBalance)}</p>
+      </Card>}
       <Card>
         <Title icon={GraduationCap} hint="19 профессий, 380 заданий по уровням">Профессии</Title>
         <select value={professionCode} onChange={(event) => setProfessionCode(event.target.value)} className="mb-2 h-9 w-full rounded-lg border border-[#d0e7e3] px-2 text-sm">
@@ -665,6 +736,11 @@ function ProfessionsSection({ access, call }: { access: Access; call: Call }) {
             </button>
           ))}
         </div>
+        {profile && current && profile.professionCode !== current.code && <div className="my-3 space-y-2">
+          <Field label="Почему именно тебя должны взять на эту работу?" value={essay} onChange={event => { setEssay(event.target.value); setSubmittedInterview(false); }} />
+          <Button disabled={!essay.trim()} onClick={() => void call("/career/interviews", { method: "POST", body: { action: "CREATE", profession: current.code, essay, idempotencyKey: uuid() } }).then(() => { setEssay(""); setSubmittedInterview(true); }).catch(() => {})}>Подать заявку на собеседование</Button>
+          {submittedInterview && <p role="status">Заявка на собеседование отправлена</p>}
+        </div>}
         {current && (
           <div className="mt-3 rounded-lg bg-[#f6faf9] p-3 text-xs text-[#0b4a44]">
             <p className="font-semibold">{current.name}</p>
@@ -688,6 +764,10 @@ function ProfessionsSection({ access, call }: { access: Access; call: Call }) {
               {openTask === t.id && (
                 <div className="mt-2 space-y-2 border-t border-[#eef5f4] pt-2 text-xs">
                   <p><strong>Задание:</strong> {t.task}</p>
+                  {profile && profile.professionCode === t.professionCode && profile.careerLevel === t.level && data.tasks.filter(task => task.professionCode === t.professionCode && task.level === t.level && task.number <= t.number).length <= (t.level === 3 ? 7 : 5) && (!data.submissions.some(work => work.taskId === t.id) || data.submissions.some(work => work.taskId === t.id && work.status === "REVISION")) && <div>
+                    <Field label="Ваш ответ" value={answers[t.id] ?? ""} onChange={event => setAnswers({ ...answers, [t.id]: event.target.value })} />
+                    <Button disabled={!answers[t.id]?.trim()} onClick={() => void call("/career/submissions", { method: "POST", body: { taskId: t.id, answer: answers[t.id] } }).then(load).catch(() => {})}>Отправить на проверку</Button>
+                  </div>}
                   {t.answer && <p className="text-[#0b4a44]"><strong>Ответ и критерии:</strong> {t.answer}</p>}
                   {t.bonus && <p className="text-[#61759b]"><strong>Усиление:</strong> {t.bonus}</p>}
                   {isStaff && <p className="text-[10px] text-[#61759b]">Оценку выставляет Карьерный центр</p>}
@@ -697,13 +777,26 @@ function ProfessionsSection({ access, call }: { access: Access; call: Call }) {
           ))}
         </div>
       </Card>
+      <Card>
+        <Title icon={Briefcase}>{isStaff ? "Проверка работ" : "Мои работы"}</Title>
+        {data?.submissions.map(work => <div key={work.id} className="space-y-2 border-b py-3">
+          <strong>{work.participant.displayName} · цикл {work.quarter} · {money(work.reward)}</strong>
+          <p>{work.task.task}</p><p>{work.answer}</p>
+          <p>{{ PENDING: "На проверке", APPROVED: "Одобрена", REJECTED: "Отклонена", REVISION: "На доработке" }[work.status]} {work.comment}</p>
+          {canReview && work.status === "PENDING" && <div className="space-y-2">
+            <Field label="Комментарий к решению" value={comments[work.id] ?? ""} onChange={event => setComments({ ...comments, [work.id]: event.target.value })} />
+            {(["APPROVED", "REVISION", "REJECTED"] as const).map(status => <Button key={status} disabled={status !== "APPROVED" && !comments[work.id]?.trim()} onClick={() => void call(`/career/submissions/${work.id}/review`, { method: "POST", body: { status, comment: comments[work.id] } }).then(load).catch(() => {})}>{{ APPROVED: "Одобрить", REVISION: "На доработку", REJECTED: "Отклонить" }[status]}</Button>)}
+          </div>}
+        </div>)}
+      </Card>
     </>
   );
 }
 
 /* ---------------- Медиа ---------------- */
 
-function MediaSection({ access, call, busy }: { access: Access; call: Call; busy: boolean }) {
+function MediaSection({ canRefund, access, call, busy }: { canRefund: boolean; access: Access; call: Call; busy: boolean }) {
+  const [editing, setEditing] = useState<{ id: string; title: string; body: string } | null>(null);
   const [data, setData] = useState<MediaData | null>(null);
   const [kind, setKind] = useState("post");
   const [title, setTitle] = useState("");
@@ -712,7 +805,7 @@ function MediaSection({ access, call, busy }: { access: Access; call: Call; busy
   const isStaff = access.role !== "PLAYER";
 
   const load = useCallback(() => call<typeof data>("/media").then(setData), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   return (
     <>
@@ -735,6 +828,8 @@ function MediaSection({ access, call, busy }: { access: Access; call: Call; busy
       {isStaff && (
         <Card>
           <Title icon={Newspaper}>Цены публикаций</Title>
+          <p>Доход от публикаций после возвратов · {money(data?.publicationIncome ?? 0)}</p>
+          <p>Баланс МЕДИА · {money(data?.serviceBalance ?? 0)}</p>
           <div className="flex items-end gap-2">
             <label className="block text-xs font-semibold text-[#61759b]">Тип
               <select value={kind} onChange={(event) => setKind(event.target.value)} className="mt-1 h-10 rounded-lg border border-[#d0e7e3] px-2 text-sm">
@@ -753,6 +848,16 @@ function MediaSection({ access, call, busy }: { access: Access; call: Call; busy
           {data?.requests.map((item) => (
             <Row key={item.id}>
               <span className="font-semibold">{item.title}</span>
+              {item.body && <p>{item.body}</p>}
+              {isStaff && item.status === "PUBLISHED" && (editing?.id === item.id ? (
+                <div className="w-full space-y-2">
+                  <Field label="Заголовок" value={editing.title} onChange={event => setEditing({ ...editing, title: event.target.value })} />
+                  <Field label="Текст" value={editing.body} onChange={event => setEditing({ ...editing, body: event.target.value })} />
+                  <Button disabled={busy || !editing.title.trim() || !editing.body.trim()} onClick={() => void call(`/media/requests/${item.id}`, { method: "PATCH", body: { title: editing.title, body: editing.body } }).then(() => { setEditing(null); return load(); }).catch(() => {})}>Сохранить</Button>
+                  <Button tone="ghost" onClick={() => setEditing(null)}>Отмена</Button>
+                </div>
+              ) : <Button onClick={() => setEditing({ id: item.id, title: item.title, body: item.body ?? "" })}>Редактировать</Button>)}
+              {item.refundedAt ? <span>Оплата возвращена</span> : canRefund && item.price > 0 && <Button disabled={busy} onClick={() => void call(`/media/requests/${item.id}/refund`, { method: "POST" }).then(load).catch(() => {})}>Вернуть оплату</Button>}
               <span className="text-xs text-[#61759b]">{item.teamName} · {item.kind} · {money(item.price)}</span>
               <span className={`rounded px-2 py-0.5 text-xs font-bold ${item.status === "PENDING" ? "bg-amber-100 text-amber-800" : item.status === "PUBLISHED" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-700"}`}>{item.status}</span>
               {isStaff && item.status === "PENDING" && (
@@ -779,7 +884,7 @@ function ShopSection({ access, call, busy }: { access: Access; call: Call; busy:
   const isStaff = access.role !== "PLAYER";
 
   const load = useCallback(() => call<typeof data>("/shop").then(setData), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   return (
     <>
@@ -828,50 +933,83 @@ function ShopSection({ access, call, busy }: { access: Access; call: Call; busy:
 
 /* ---------------- Карта ---------------- */
 
+type EstateView = {
+  canReview: boolean;
+  corporations: { id: string; name: string; balance: number }[];
+  catalog: { id: string; name: string; price: number }[];
+  assets: { id: string; ownerId: string; owner: string; tenantId: string | null; name: string; price: number; level: number; cycles: number; baseIncome: number; patents: { name: string; bonus: number }[]; income: number; tile: { id: string; mapNumber: number; x: number; y: number } | null; order: { id: string; kind: "SELL" | "RENT" | "MOVE"; price: number; perCycle: boolean; duration: number; recipientId: string | null } | null }[];
+};
 function MapSection({ access, call, busy }: { access: Access; call: Call; busy: boolean }) {
   const [data, setData] = useState<MapData | null>(null);
+  const [mapNumber, setMapNumber] = useState(1);
   const [tile, setTile] = useState("");
-  const [objectType, setObjectType] = useState("HOUSE");
+  const [realty, setRealty] = useState<EstateView | null>(null);
+  const [corporation, setCorporation] = useState("");
+  const [assetId, setAssetId] = useState("");
+  const [price, setPrice] = useState("");
+  const [duration, setDuration] = useState("1");
+  const [perCycle, setPerCycle] = useState(false);
+  const [recipientId, setRecipientId] = useState("");
+  const [buyback, setBuyback] = useState("");
   const isStaff = access.role !== "PLAYER";
 
-  const load = useCallback(() => call<typeof data>("/map").then(setData), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  const load = useCallback(async () => {
+    const [city, inventory] = await Promise.all([call<MapData>("/map"), call<EstateView>("/estates")]);
+    setData(city); setRealty(inventory);
+  }, [call]);
+  const corp = corporation || realty?.corporations[0]?.id || "";
+  const asset = realty?.assets.find(a => a.id === assetId);
+  const act = (action: string, extra = {}) => void call("/estates", { method: "POST", body: { action, key: uuid(), corporationId: corp, estateId: assetId, ...extra } }).then(() => { setBuyback(""); return load(); }).catch(() => {});
+  usePlatformData(load);
 
+  const visibleTiles = data?.tiles.filter(item => item.mapNumber === mapNumber) ?? [];
   return (
     <>
-      {isStaff && (
-        <Card>
-          <Title icon={MapIcon} hint="Создаёт сетку участков для сессии">Инициализировать карту</Title>
-          <Button disabled={busy} onClick={() => void call("/map/seed", { method: "POST", body: {} }).then(load).catch(() => {})}>Создать 8×6</Button>
-        </Card>
-      )}
       <Card>
-        <Title icon={MapIcon}>Участки</Title>
+        <Title icon={MapIcon}>Карта города</Title>
+        <div className="mb-3 flex gap-2" aria-label="Выбор карты">
+          {[1, 2].map(number => <Button key={number} aria-pressed={mapNumber === number} tone={mapNumber === number ? "primary" : "ghost"} onClick={() => { setMapNumber(number); setTile(""); }}>{number}</Button>)}
+        </div>
         {!data?.tiles.length ? <Empty>Карта ещё не создана</Empty> : (
-          <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(...data.tiles.map((item) => item.x)) + 1}, minmax(0, 1fr))` }}>
-            {data.tiles.map((item) => (
-              <button key={item.id} onClick={() => setTile(item.id)} className={`aspect-square rounded border text-[10px] font-bold ${tile === item.id ? "border-[#40a89c] bg-[#e6f6f3]" : item.status === "BUILT" ? "border-emerald-200 bg-emerald-50" : item.status === "RESERVED" ? "border-amber-200 bg-amber-50" : "border-[#e2ecf0] bg-white"}`}>
-                {item.x},{item.y}
+          <div className="overflow-auto">
+          <div className="grid min-w-[570px] gap-px" style={{ gridTemplateColumns: "repeat(19,minmax(0,1fr))" }}>
+            {visibleTiles.map((item, index) => (
+              <button key={item.id} aria-label={`Участок ${index + 1}, ${item.status}`} style={{ gridColumn: item.x + 1, gridRow: item.y + 1 }} onClick={() => { setTile(item.status === "FREE" ? item.id : ""); const building = realty?.assets.find(a => a.tile?.id === item.id); if (building) setAssetId(building.id); }} className={`aspect-square rounded border text-[10px] font-bold ${tile === item.id ? "border-[#40a89c] bg-[#e6f6f3]" : item.status === "BUILT" ? "border-emerald-200 bg-emerald-50" : item.status === "RESERVED" ? "border-amber-200 bg-amber-50" : "border-[#e2ecf0] bg-white"}`}>
+                {index + 1}
               </button>
             ))}
-          </div>
+          </div></div>
         )}
       </Card>
-      {access.role === "PLAYER" && (
-        <Card>
-          <Title icon={Building2}>Заявка на размещение</Title>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <label className="block text-xs font-semibold text-[#61759b]">Участок
-              <select value={tile} onChange={(event) => setTile(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#d0e7e3] px-2 text-sm">
-                <option value="">—</option>
-                {data?.tiles.filter((item) => item.status === "FREE").map((item) => <option key={item.id} value={item.id}>{item.x},{item.y} · {item.district}</option>)}
-              </select>
-            </label>
-            <Field label="Тип здания" value={objectType} onChange={(event) => setObjectType(event.target.value)} />
-            <div className="flex items-end"><Button disabled={busy || !tile} onClick={() => void call("/map/placements", { method: "POST", body: { tileId: tile, objectTypeCode: objectType, idempotencyKey: uuid() } }).then(load).catch(() => {})}>Отправить</Button></div>
-          </div>
-        </Card>
-      )}
+      {realty && <Card>
+        <Title icon={Building2}>Недвижимость</Title>
+        {!!realty.corporations.length && <>
+          <label>Корпорация<select className="block w-full rounded border p-2" value={corp} onChange={e => setCorporation(e.target.value)}>{realty.corporations.map(c => <option key={c.id} value={c.id}>{c.name} · {money(c.balance)}</option>)}</select></label>
+          <details className="my-3"><summary>Купить здание</summary>{realty.catalog.map(t => <Row key={t.id}>{t.name}<Button disabled={busy} onClick={() => act("BUY", { templateId: t.id, price: t.price })}>Купить за {money(t.price)}</Button></Row>)}</details>
+        </>}
+        <label>Выберите здание<select className="block w-full rounded border p-2" value={assetId} onChange={e => { setAssetId(e.target.value); setBuyback(""); }}>{[<option key="" value="">Выберите объект</option>, ...realty.assets.map(a => <option key={a.id} value={a.id}>{a.name} · {a.owner} · {a.tile ? "карта " + a.tile.mapNumber : "в инвентаре"} · {a.id.slice(-6)}</option>)]}</select></label>
+        {asset && <div className="my-3 space-y-2">
+          <p>Уровень {asset.level} · доход {money(asset.income)} за цикл · циклов эксплуатации {asset.cycles}</p>
+          <p>Базовый доход {money(asset.baseIncome)}{asset.patents.map(p => <span key={p.name}> · {p.name} +{p.bonus}%</span>)}</p>
+          {asset.tile && <p>Карта {asset.tile.mapNumber}, координаты {asset.tile.x}, {asset.tile.y}</p>}
+          {asset.tenantId && <p>Здание сдано в аренду</p>}
+          {asset.order && <p>{({ SELL: "Продажа", RENT: "Аренда", MOVE: "Заявка на перемещение" })[asset.order.kind]} {asset.order.price > 0 && money(asset.order.price)} {asset.order.kind === "RENT" && ((asset.order.perCycle ? "за цикл" : "за весь срок") + " · циклов: " + asset.order.duration)}</p>}
+          {asset.ownerId === corp && !asset.order && !asset.tenantId && <>
+            <Button disabled={busy || !tile} onClick={() => act(asset.tile ? "MOVE" : "PLACE", { tileId: tile })}>{asset.tile ? "Запросить перемещение" : "Разместить на выбранной клетке"}</Button>
+            <Field label="Цена продажи или аренды за весь срок" inputMode="numeric" value={price} onChange={e => setPrice(e.target.value)} />
+            <Button disabled={busy || !(Number(price) > 0)} onClick={() => act("SELL", { price: Number(price) })}>Выставить на продажу</Button>
+            <label><input type="checkbox" checked={perCycle} onChange={e => setPerCycle(e.target.checked)} /> Оплата за каждый цикл</label>
+            <Field label="ID корпорации-арендатора (пусто для открытого предложения)" value={recipientId} onChange={e => setRecipientId(e.target.value)} />
+            <Field label="Срок аренды в циклах" inputMode="numeric" value={duration} onChange={e => setDuration(e.target.value)} />
+            <Button disabled={busy || !asset.tile || !(Number(price) > 0)} onClick={() => act("RENT", { price: Number(price), duration: Number(duration), perCycle, recipientId })}>Предложить аренду</Button>
+            <Button disabled={busy || asset.level >= 5} onClick={() => act("UPGRADE")}>Модернизировать за {money(Math.max(1, Math.floor(asset.price / 5)))}</Button>
+            {buyback === asset.id ? <div><p>Стоимость покупки {money(asset.price)}. После выкупа город освободит клетку. Корпорация получит 25% стоимости.</p><Button disabled={busy} onClick={() => act("CITY")}>Подтвердить выкуп за {money(Math.floor(asset.price / 4))}</Button></div> : <Button onClick={() => setBuyback(asset.id)}>Продать городу</Button>}
+          </>}
+          {asset.order && asset.ownerId === corp && <Button disabled={busy} onClick={() => act("CANCEL", { orderId: asset.order?.id })}>Снять предложение</Button>}
+          {asset.order && corp && asset.ownerId !== corp && asset.order.kind !== "MOVE" && <Button disabled={busy} onClick={() => act("TAKE", { orderId: asset.order?.id })}>Принять за {money(asset.order.price)}</Button>}
+          {realty.canReview && asset.order?.kind === "MOVE" && <><Button disabled={busy} onClick={() => act("APPROVE_MOVE", { orderId: asset.order?.id })}>Одобрить перемещение</Button><Button disabled={busy} onClick={() => act("REJECT_MOVE", { orderId: asset.order?.id })}>Отклонить</Button></>}
+        </div>}
+      </Card>}
       <Card>
         <Title icon={Building2}>Заявки на размещение</Title>
         <div className="space-y-2">
@@ -900,10 +1038,35 @@ function MapSection({ access, call, busy }: { access: Access; call: Call; busy: 
 function ScienceSection({ call }: { call: Call }) {
   const [data, setData] = useState<ScienceData | null>(null);
   const load = useCallback(() => call<ScienceData>("/platform/science").then(setData), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
+  const empty: PatentForm = { name: "", description: "", category: "", corporationId: "", estateId: null, bonus: 15, active: true, lastQuarter: null };
+  const [form, setForm] = useState<PatentForm>(empty);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try { await call("/platform/science/patents", { method: "POST", body: form }); setForm(empty); await load(); }
+    finally { setSaving(false); }
+  };
   return (
     <>
+      <Card>
+        <Title icon={Sparkles}>{form.patentId ? "Редактировать патент" : "Регистрация патента"}</Title>
+        <Field label="Название патента" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+        <Field label="Описание" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+        <label className="block">Корпорация<select className="block w-full rounded border p-2" value={form.corporationId} onChange={e => setForm({ ...form, corporationId: e.target.value, estateId: null })}><option value="">Выберите</option>{data?.corporations.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label className="block">Категория<select className="block w-full rounded border p-2" value={form.category} onChange={e => setForm({ ...form, category: e.target.value, estateId: null })}><option value="">Выберите</option>{[...new Set(data?.objectTypes.map(t => t.category))].map(c => <option key={c}>{c}</option>)}</select></label>
+        <label className="block">Область действия<select className="block w-full rounded border p-2" value={form.estateId ?? ""} onChange={e => setForm({ ...form, estateId: e.target.value || null })}><option value="">Все здания категории в корпорации</option>{data?.estates.filter(a => a.ownerId === form.corporationId && a.template.category === form.category).map(a => <option key={a.id} value={a.id}>{a.template.label} · {a.id.slice(-6)}</option>)}</select></label>
+        <Field label="Прибавка к доходу, %" value={String(form.bonus)} onChange={e => setForm({ ...form, bonus: Number(e.target.value) })} />
+        <Field label="Последний цикл действия (необязательно)" value={String(form.lastQuarter ?? "")} onChange={e => setForm({ ...form, lastQuarter: Number(e.target.value) || null })} />
+        <label className="block"><input type="checkbox" checked={form.active} onChange={e => setForm({ ...form, active: e.target.checked })} /> Патент активен</label>
+        <Button disabled={saving || !form.name.trim() || !form.description.trim() || !form.corporationId || !form.category} onClick={() => void save().catch(() => {})}>Сохранить</Button>
+        {form.patentId && <Button onClick={() => setForm(empty)}>Отмена</Button>}
+      </Card>
+      {!!data?.estateVersions.length && <Card><Title icon={Sparkles}>История корпоративных патентов</Title>{data.estateVersions.map((p, index, versions) => <Row key={p.patentId + "-" + p.version}>
+        <span>{p.name} · версия {p.version} · +{p.bonus}% · {p.active ? "активен" : "отключён"}</span>
+        {versions.findIndex(v => v.patentId === p.patentId) === index && <Button onClick={() => setForm(p)}>Редактировать</Button>}
+      </Row>)}</Card>}
       <Card>
         <Title icon={Sparkles} hint="Патенты, зарегистрированные игротехом науки">Патенты</Title>
         <div className="space-y-2">
@@ -912,7 +1075,7 @@ function ScienceSection({ call }: { call: Call }) {
             <Row key={item.id}>
               <span className="font-semibold">{item.name}</span>
               <span className="text-xs text-[#61759b]">{item.teamName} · {item.industry} · цикл {item.registeredQuarter}</span>
-              <span className="rounded bg-[#eef5f4] px-2 py-0.5 text-xs font-bold">×{(1 + item.coefficient).toFixed(2)}</span>
+              <span className="rounded bg-[#eef5f4] px-2 py-0.5 text-xs font-bold">×{item.coefficient.toFixed(2)}</span>
             </Row>
           ))}
         </div>
@@ -944,7 +1107,7 @@ function InspectionSection({ call, busy }: { call: Call; busy: boolean }) {
   const load = useCallback(async () => {
     setItems(await call<InspectionRow[]>("/inspections", { method: "POST", body: {} }));
   }, [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   return (
     <>
@@ -989,7 +1152,7 @@ function AppealsSection({ access, call, busy }: { access: Access; call: Call; bu
   const isStaff = access.role !== "PLAYER";
 
   const load = useCallback(() => call<AppealRow[]>("/appeals", { method: "POST", body: {} }).then(setItems), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   return (
     <>
@@ -1026,17 +1189,20 @@ function AppealsSection({ access, call, busy }: { access: Access; call: Call; bu
 
 /* ---------------- Инвестиции ---------------- */
 
-function InvestmentSection({ access, call, busy }: { access: Access; call: Call; busy: boolean }) {
+function InvestmentSection({ serviceRole, access, call, busy }: { serviceRole: ServiceRole | null; access: Access; call: Call; busy: boolean }) {
+  const [accounts, setAccounts] = useState<{ number: number; balance: number }[]>([]);
   const [corps, setCorps] = useState<CorporationRow[]>([]);
+  const [targets, setTargets] = useState<Record<string,string>>({});
   const [deals, setDeals] = useState<DealRow[]>([]);
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("10000");
 
   const load = useCallback(async () => {
+    if (access.role === "ORGANIZER" || ["SUPERADMIN", "INVESTOR", "INVESTOR_ADMIN"].includes(serviceRole ?? "")) setAccounts(await call("/investor-accounts"));
     setCorps(await call<CorporationRow[]>("/corporations", { method: "POST", body: {} }));
     setDeals(await call<DealRow[]>("/portfolio"));
-  }, [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  }, [access.role, serviceRole, call]);
+  usePlatformData(load);
 
   return (
     <>
@@ -1050,17 +1216,19 @@ function InvestmentSection({ access, call, busy }: { access: Access; call: Call;
         </Card>
       )}
       <Card>
+        {accounts.map(account => <Row key={account.number}>Инвестор №{account.number} · {money(account.balance)}</Row>)}
         <Title icon={Coins}>Корпорации</Title>
         <div className="space-y-2">
           {!corps.length && <Empty>Корпораций нет</Empty>}
           {corps.map((item) => (
             <Row key={item.id}>
               <span className="font-semibold">{item.name}</span>
-              <span className="text-xs text-[#61759b]">баланс {money(item.balance)} · участников {item.members.length}</span>
-              {access.role === "PLAYER" && (
+              <span className="text-xs text-[#61759b]">баланс {money(item.balance)} · участников {item.members.length} · баллы проектов {item.projectPoints}</span>
+              {(access.role === "PLAYER" || serviceRole === "INVESTOR") && (
                 <span className="flex items-center gap-1">
+                  <select aria-label={"Получатель инвестиции в " + item.name} value={targets[item.id] ?? ""} onChange={event => setTargets({ ...targets, [item.id]: event.target.value })}><option value="">Корпорация</option>{item.assignments.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}</select>
                   <input value={amount} onChange={(event) => setAmount(event.target.value)} className="h-8 w-24 rounded border border-[#d0e7e3] px-2 text-xs" inputMode="numeric" />
-                  <Button disabled={busy} onClick={() => void call("/investments", { method: "POST", body: { corporationId: item.id, amount: Number(amount), idempotencyKey: uuid() } }).then(load).catch(() => {})}>Инвестировать</Button>
+                  <Button disabled={busy} onClick={() => void call("/investments", { method: "POST", body: { corporationId: item.id, projectId: targets[item.id] || undefined, amount: Number(amount), idempotencyKey: uuid() } }).then(load).catch(() => {})}>Инвестировать</Button>
                 </span>
               )}
             </Row>
@@ -1069,12 +1237,13 @@ function InvestmentSection({ access, call, busy }: { access: Access; call: Call;
       </Card>
       <Card>
         <Title icon={Coins}>Портфель</Title>
+        <p>Инвестировано {money(deals.reduce((sum, deal) => sum + deal.amount, 0))} · Сделок {deals.length}</p>
         <div className="space-y-2">
           {!deals.length && <Empty>Инвестиций нет</Empty>}
           {deals.map((item) => (
             <Row key={item.id}>
               <span className="font-semibold">{money(item.amount)}</span>
-              <span className="text-xs text-[#61759b]">доход {money(item.returnPerCycle)}/цикл · {item.cycles} цикл.</span>
+              <span className="text-xs text-[#61759b]">{new Date(item.createdAt).toLocaleDateString("ru-RU")} · {item.corporation.name} · {item.project?.title ?? "Вклад в корпорацию"} · выплачено {money(item.paidBack)} · доход {money(item.returnPerCycle)}/цикл · {item.cycles} цикл.</span>
               <span className="rounded bg-[#eef5f4] px-2 py-0.5 text-xs font-bold">{item.status}</span>
             </Row>
           ))}
@@ -1095,7 +1264,7 @@ function AchievementsSection({ access, call, busy }: { access: Access; call: Cal
   const isStaff = access.role !== "PLAYER";
 
   const load = useCallback(() => call<AchievementsData>("/achievements", { method: "POST", body: {} }).then(setData), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
   useEffect(() => {
     if (!isStaff) return;
     void call<{ teams: { id: string; name: string }[] }>("/bank/overview").then((state) => setTeams(state.teams ?? [])).catch(() => {});
@@ -1164,7 +1333,7 @@ function AchievementsSection({ access, call, busy }: { access: Access; call: Cal
 function NotificationsSection({ call }: { call: Call }) {
   const [items, setItems] = useState<NotificationRow[]>([]);
   const load = useCallback(() => call<NotificationRow[]>("/notifications").then(setItems), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between">
@@ -1192,7 +1361,7 @@ function NotificationsSection({ call }: { call: Call }) {
 function CodesSection({ call, busy }: { call: Call; busy: boolean }) {
   const [items, setItems] = useState<ServiceCodeRow[]>([]);
   const load = useCallback(() => call<ServiceCodeRow[]>("/service/codes").then(setItems), [call]);
-  useEffect(() => { void load().catch(() => {}); }, [load]);
+  usePlatformData(load);
 
   return (
     <Card>
@@ -1200,11 +1369,11 @@ function CodesSection({ call, busy }: { call: Call; busy: boolean }) {
       <div className="space-y-2">
         {!items.length && <Empty>Коды не найдены</Empty>}
         {items.map((item) => (
-          <Row key={item.serviceRole}>
-            <span className="font-semibold">{SERVICE_LABELS[item.serviceRole] ?? item.serviceRole}</span>
+          <Row key={item.serviceRole + item.slot}>
+            <span className="font-semibold">{SERVICE_LABELS[item.serviceRole] ?? item.serviceRole}{item.serviceRole === "INVESTOR" && " №" + item.slot}</span>
             <code className="rounded bg-[#f2faf8] px-2 py-1 font-mono text-sm font-bold tracking-wider">{item.code}</code>
             <span className={`rounded px-2 py-0.5 text-xs font-bold ${item.online ? "bg-emerald-100 text-emerald-800" : item.used ? "bg-amber-100 text-amber-800" : "bg-[#eef5f4] text-[#61759b]"}`}>{item.online ? "в сети" : item.used ? "использован" : "свободен"}</span>
-            <Button tone="ghost" disabled={busy} onClick={() => void call(`/service/codes/${item.serviceRole}/rotate`, { method: "POST" }).then(load).catch(() => {})}>Перевыпустить</Button>
+            <Button tone="ghost" disabled={busy} onClick={() => void call(`/service/codes/${item.serviceRole}/rotate`, { method: "POST", body: { slot: item.slot } }).then(load).catch(() => {})}>Перевыпустить</Button>
           </Row>
         ))}
       </div>
@@ -1216,3 +1385,166 @@ function CodesSection({ call, busy }: { call: Call; busy: boolean }) {
 
 
 
+
+type WalletView = {
+  own: string; admin: boolean;
+  accounts: { id: string; name: string; balance?: number | null }[];
+  history: { id: string; operationKey: string; source: string; destination: string; amount: number; comment: string; reversalOf: string | null; reversal: { id: string } | null }[];
+};
+
+function Wallets({ call, busy }: { call: Call; busy: boolean }) {
+  const [data, setData] = useState<WalletView | null>(null);
+  const [destination, setDestination] = useState("");
+  const [amount, setAmount] = useState("");
+  const [comment, setComment] = useState("");
+  const [reverse, setReverse] = useState("");
+  const [reason, setReason] = useState("");
+  const load = useCallback(() => call<WalletView>("/wallets").then(setData), [call]);
+  usePlatformData(load);
+  if (!data) return <Card>Загрузка счетов…</Card>;
+  const own = data.accounts.find(a => a.id === data.own);
+  const names = new Map(data.accounts.map(a => [a.id, a.name]));
+  return <>
+    <Card>
+      <Title icon={Wallet}>Мой счёт</Title>
+      <p>{own?.name} · {own?.balance === null ? "Неограниченный баланс" : money(own?.balance ?? 0)}</p>
+      <label className="block my-3">Получатель
+        <select className="block w-full rounded border p-2" value={destination} onChange={event => setDestination(event.target.value)}>
+          <option value="">Выберите счёт</option>
+          {data.accounts.filter(a => a.id !== data.own).map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.split(":")[0]}</option>)}
+        </select>
+      </label>
+      <Field label="Сумма" inputMode="numeric" value={amount} onChange={event => setAmount(event.target.value)} />
+      <Field label="Комментарий" value={comment} onChange={event => setComment(event.target.value)} />
+      <Button disabled={busy || !destination || !(Number(amount) > 0)} onClick={() => void call("/wallets/transfers", { method: "POST", body: { destination, amount: Number(amount), comment, key: uuid() } }).then(() => { setAmount(""); setComment(""); return load(); }).catch(() => {})}>Перевести</Button>
+    </Card>
+    <div className="grid gap-3 md:grid-cols-2">{["Входящие", "Исходящие"].map((label, index) => <Card key={label}>
+      <Title icon={Coins}>{label}</Title>
+      {data.history.filter(t => (index ? t.source : t.destination) === data.own).map(t => <Row key={t.id}>
+        <strong>{money(t.amount)}</strong> {names.get(index ? t.destination : t.source)} · {t.comment}
+        {t.reversal && <span>Отменён</span>}{t.reversalOf && <span>Возврат</span>}
+      </Row>)}
+    </Card>)}</div>
+    {data.admin && <Card>
+      <Title icon={Landmark}>Журнал переводов</Title>
+      {data.history.map(t => <Row key={t.id}>
+        <span>{names.get(t.source)} → {names.get(t.destination)} · {money(t.amount)}</span>
+        {t.reversal ? "Отменён" : t.reversalOf ? "Возврат" : <Button onClick={() => { setReverse(t.id); setReason(""); }}>Отменить перевод</Button>}
+        {reverse === t.id && <div>
+          <p>Получатель вернёт {money(t.amount)} отправителю.</p>{t.operationKey.startsWith("estate:") && !t.operationKey.startsWith("estate:income:") && <p>Права на здание и состояние сделки вернутся к состоянию до оплаты. Если объект уже изменился, сервер отклонит возврат.</p>}
+          <Field label="Причина возврата" value={reason} onChange={event => setReason(event.target.value)} />
+          <Button disabled={busy || !reason.trim()} onClick={() => void call(`/wallets/transfers/${t.id}/reverse`, { method: "POST", body: { reason } }).then(() => { setReverse(""); return load(); }).catch(() => {})}>Подтвердить отмену</Button>
+        </div>}
+      </Row>)}
+    </Card>}
+  </>;
+}
+type AssignmentView = {
+  payers: { id: string; name: string }[];
+  canCreate: boolean;
+  targets: { id: string; name: string }[];
+  items: { id: string; title: string; description: string; reward: number; status: string; canReview: boolean; canWork: boolean; comment: string; checklist: { text: string; done: boolean }[] }[];
+};
+function Assignments({ kind, call, busy }: { kind: "PROJECT" | "OFFER"; call: Call; busy: boolean }) {
+  const [data, setData] = useState<AssignmentView | null>(null);
+  const [customer, setCustomer] = useState("");
+  const [target, setTarget] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [steps, setSteps] = useState("");
+  const [reward, setReward] = useState("");
+  const [comments, setComments] = useState<Record<string, string>>({});
+  const project = kind === "PROJECT";
+  const load = useCallback(() => call<AssignmentView>("/assignments/" + kind).then(setData), [kind, call]);
+  usePlatformData(load);
+  const act = (id: string, action: string, extra = {}) => void call("/assignments/" + id, { method: "POST", body: { action, ...extra } }).then(load).catch(() => {});
+  const labels: Record<string,string> = { ACTIVE: "В работе", OFFERED: "Предложен", DECLINED: "Отклонён", REVIEW: "На проверке", COMPLETED: project ? "Завершён" : "Оплачен", REJECTED: "Отклонён", REVERSED: "Оплата отменена" };
+  return <>
+    {data?.canCreate && <Card>
+      <Title icon={Briefcase}>{project ? "Зарегистрировать проект" : "Предложить работу"}</Title>
+      {!project && data.payers.length > 0 && <label>Счёт заказчика<select value={customer} onChange={event => setCustomer(event.target.value)}><option value="">Личный счёт</option>{data.payers.map(payer => <option key={payer.id} value={payer.id}>{payer.name}</option>)}</select></label>}
+      <label className="block">{project ? "Корпорация" : "Исполнитель"}<select className="block w-full rounded border p-2" value={target} onChange={event => setTarget(event.target.value)}><option value="">Выберите</option>{data.targets.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+      <Field label="Название" value={title} onChange={event => setTitle(event.target.value)} />
+      <Field label="Описание работы" value={description} onChange={event => setDescription(event.target.value)} />
+      <label className="block">Обязательные этапы, по одному на строку<textarea className="block w-full rounded border p-2" value={steps} onChange={event => setSteps(event.target.value)} /></label>
+      <Field label={project ? "Баллы корпорации" : "Оплата с вашего счёта, ₽"} inputMode="numeric" value={reward} onChange={event => setReward(event.target.value)} />
+      <Button disabled={busy || !target || !title.trim() || !description.trim() || !steps.trim() || !reward} onClick={() => void call("/assignments", { method: "POST", body: { kind, customer, target, title, description, steps: steps.split("\n").map(step => step.trim()).filter(Boolean), reward: Number(reward), key: uuid() } }).then(() => { setTitle(""); setDescription(""); setSteps(""); setReward(""); return load(); }).catch(() => {})}>{project ? "Зарегистрировать" : "Отправить оффер"}</Button>
+    </Card>}
+    {data?.items.map(item => <Card key={item.id}>
+      <Title icon={project ? Building2 : Handshake}>{item.title}</Title>
+      <p>{item.description}</p><p>{labels[item.status]} · {project ? item.reward + " баллов" : money(item.reward)}</p>
+      {item.comment && <p>{item.comment}</p>}
+      <p>Выполнено {item.checklist.filter(s => s.done).length} из {item.checklist.length}</p>
+      {item.checklist.map((step, index) => <label key={index} className="block py-1"><input type="checkbox" checked={step.done} disabled={busy || !item.canWork || item.status !== "ACTIVE"} onChange={event => act(item.id, "CHECK", { index, done: event.target.checked })} /> {step.text}</label>)}
+      {item.canWork && item.status === "OFFERED" && <><Button disabled={busy} onClick={() => act(item.id, "ACCEPT")}>Принять</Button><Button disabled={busy} onClick={() => act(item.id, "DECLINE")}>Отклонить</Button></>}
+      {item.canWork && item.status === "ACTIVE" && <Button disabled={busy || !item.checklist.every(step => step.done)} onClick={() => act(item.id, "SUBMIT")}>Отправить на проверку</Button>}
+      {item.canReview && item.status === "REVIEW" && <>
+        <Button disabled={busy} onClick={() => act(item.id, "APPROVE")}>{project ? "Подтвердить и начислить баллы" : "Подтвердить и оплатить"}</Button>
+        <Field label="Комментарий к решению" value={comments[item.id] ?? ""} onChange={event => setComments({ ...comments, [item.id]: event.target.value })} />
+        <Button disabled={busy || !comments[item.id]?.trim()} onClick={() => act(item.id, "RETURN", { comment: comments[item.id] })}>Вернуть на доработку</Button>
+        <Button disabled={busy || !comments[item.id]?.trim()} onClick={() => act(item.id, "REJECT", { comment: comments[item.id] })}>Отклонить</Button>
+      </>}
+    </Card>)}
+  </>;
+}
+const economicRules = [
+  { key: "investorCyclePayment", label: "Выплата каждому инвестору в начале цикла", initial: 20000, max: 1000000 },
+  { key: "careerTaskReward", label: "Оплата нового карьерного задания", initial: 1000, max: 1000000 },
+  { key: "estateWearPercent", label: "Снижение базовой доходности за пять циклов эксплуатации, %", initial: 5, max: 100 },
+];
+function EconomySettings({ call, busy }: { call: Call; busy: boolean }) {
+  const [values, setValues] = useState<Record<string, number>>({});
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [confirm, setConfirm] = useState("");
+  const load = useCallback(() => call<Record<string, number>>("/platform/settings").then(setValues), [call]);
+  usePlatformData(load);
+  const [role, setRole] = useState<ServiceRole>("MEDIA_ADMIN");
+  const [slot, setSlot] = useState("1");
+  const [audit, setAudit] = useState<{ id: string; createdAt: string; operation: string; status: number; delegation: { actor: string; role: ServiceRole } }[]>([]);
+  const [reset, setReset] = useState<{ mode: "FULL" | "PROGRESS"; details: string; challenge: string; phrase: string | null } | null>(null);
+  const [typed, setTyped] = useState("");
+  const [archive, setArchive] = useState("");
+  const preview = (mode: "FULL" | "PROGRESS") => void call<{ details: string; challenge: string; phrase: string | null }>("/platform/reset", { method: "POST", body: { mode, action: "PREVIEW" } }).then(info => { setTyped(""); setArchive(""); setReset({ mode, ...info }); }).catch(() => {});
+  return <Card><Title icon={KeyRound}>Служебные аккаунты</Title>
+    <label>Служба<select className="block rounded border p-2" value={role} onChange={e => setRole(e.target.value as ServiceRole)}>{(Object.keys(SERVICE_LABELS) as ServiceRole[]).filter(r => r !== "SUPERADMIN").map(r => <option key={r} value={r}>{SERVICE_LABELS[r]}</option>)}</select></label>
+    {role === "INVESTOR" && <Field label="Номер инвестора" value={slot} onChange={e => setSlot(e.target.value)} />}
+    <Button disabled={busy} onClick={() => void call<Access>("/admin/delegation", { method: "POST", body: { role, slot: role === "INVESTOR" ? Number(slot) : 1 } }).then(next => { sessionStorage.setItem("bpt-service-mode", JSON.stringify(next)); window.location.reload(); }).catch(() => {})}>Переключиться в службу</Button>
+    <details className="my-4" onToggle={e => { if (e.currentTarget.open) void call<typeof audit>("/admin/delegation/audit").then(setAudit).catch(() => {}); }}><summary>Журнал действий от имени служб</summary>
+      {audit.map(row => <Row key={row.id}>{new Date(row.createdAt).toLocaleString("ru-RU")} · {row.delegation.actor} · {SERVICE_LABELS[row.delegation.role]} · {row.operation} · {row.status}</Row>)}
+    </details>
+    <Title icon={Landmark}>Экономика игры</Title>
+    {economicRules.map(rule => {
+      const current = values[rule.key] ?? rule.initial;
+      const next = Number(draft[rule.key] ?? current);
+      return <div key={rule.key} className="my-4 space-y-2">
+        <Field label={rule.label} inputMode="numeric" value={draft[rule.key] ?? String(current)} onChange={e => { setConfirm(""); setDraft({ ...draft, [rule.key]: e.target.value }); }} />
+        {confirm === rule.key ? <><p>Для следующих начислений значение изменится с {current} на {next}.</p>
+          <Button disabled={busy} onClick={() => void call("/platform/settings", { method: "PATCH", body: { key: rule.key, value: next } }).then(() => { setConfirm(""); return load(); }).catch(() => {})}>Подтвердить изменение</Button>
+        </> : <Button disabled={busy || next === current || !Number.isInteger(next) || next < 0 || next > rule.max} onClick={() => setConfirm(rule.key)}>Изменить</Button>}
+      </div>;
+    })}
+    <section className="mt-6 border-t border-rose-200 pt-4">
+      <Title icon={ShieldCheck}>Сброс текущей игры</Title>
+      <Button tone="danger" disabled={busy} onClick={() => preview("PROGRESS")}>Сбросить прогресс</Button>
+      <Button tone="danger" disabled={busy} onClick={() => preview("FULL")}>Полный сброс</Button>
+      {reset && <div role="alertdialog" aria-label="Подтверждение сброса" className="my-3 space-y-3 rounded border border-rose-400 p-4">
+        <p>{reset.details}</p>
+        {reset.phrase && <Field label={"Введите фразу «" + reset.phrase + "»"} value={typed} onChange={e => setTyped(e.target.value)} />}
+        <Button onClick={() => setReset(null)}>Отмена</Button>
+        <Button tone="danger" disabled={busy || !!reset.phrase && typed !== reset.phrase} onClick={() => void call<{ archive: string }>("/platform/reset", { method: "POST", body: { mode: reset.mode, action: "CONFIRM", confirmed: true, challenge: reset.challenge, phrase: typed } }).then(result => { setArchive(result.archive); setReset(null); return load(); }).catch(() => {})}>Создать копию и подтвердить сброс</Button>
+      </div>}
+      {archive && <p role="status">Игра возвращена в лобби. Резервная копия · {archive}</p>}
+    </section>
+  </Card>;
+}
+function Roster({ call }: { call: Call }) {
+  const [roster, setRoster] = useState<{ teams: { id: string; name: string; members: number }[]; participants?: { id: string; teamId: string | null; displayName: string | null }[] } | null>(null);
+  const load = useCallback(() => call<NonNullable<typeof roster>>("/auth/me").then(setRoster), [call]);
+  usePlatformData(load);
+  return <Card><Title icon={Users}>Состав команд</Title>
+    {roster?.teams.map(team => <details key={team.id} className="border-b py-2"><summary>{team.name} · {team.members}</summary>
+      {roster.participants?.filter(p => p.teamId === team.id).map(p => <p key={p.id}>{p.displayName || "Игрок"}</p>)}
+    </details>)}
+    {roster && !roster.teams.length && <Empty>Команды ещё не созданы</Empty>}
+  </Card>;
+}

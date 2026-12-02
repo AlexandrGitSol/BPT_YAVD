@@ -65,6 +65,15 @@ enum MatchSnapshotPhase {
 }
 
 model GameSession {
+  delegations DelegatedSession[]
+  estatePatents EstatePatentVersion[]
+  estates Estate[]
+  estateActions EstateAction[]
+  assignments Assignment[]
+  accountTransfers AccountTransfer[]
+  logins PlatformLogin[]
+  serviceAccounts ServiceAccount[]
+  investors InvestorAccount[]
   id                 String             @id @default(uuid()) @db.Uuid
   name               String
   status             SessionStatus      @default(DRAFT)
@@ -132,6 +141,8 @@ model GameSession {
 }
 
 model JoinCredential {
+  login PlatformLogin?
+  slot Int @default(1)
   id          String             @id @default(uuid()) @db.Uuid
   sessionId   String             @map("session_id") @db.Uuid
   purpose     CredentialPurpose
@@ -164,6 +175,16 @@ model ProjectorState {
 }
 
 model Participant {
+  personalAwards ParticipantAchievement[]
+  assignments Assignment[]
+  login PlatformLogin?
+  personalBalance Int @default(0) @map("personal_balance")
+  careerLevel Int @default(1) @map("career_level")
+  careerProgress Int @default(0) @map("career_progress")
+  professionCode String? @map("profession_code")
+  submissions CareerSubmission[]
+  entries PersonalEntry[]
+  interviews Interview[]
   id               String      @id @default(uuid()) @db.Uuid
   sessionId        String      @map("session_id") @db.Uuid
   teamId           String?     @map("team_id") @db.Uuid
@@ -334,6 +355,7 @@ model SessionConfig {
 }
 
 model ObjectType {
+  estates Estate[]
   id                String        @id @default(uuid()) @db.Uuid
   code              String        @unique
   label             String        @default("")
@@ -368,6 +390,7 @@ model Profession {
 }
 
 model ProfessionTask {
+  submissions CareerSubmission[]
   id           String     @id @default(uuid()) @db.Uuid
   professionId String     @map("profession_id") @db.Uuid
   level        Int
@@ -818,6 +841,7 @@ model EventPermit {
 // ============================================================
 
 model ServiceSession {
+  slot Int @default(1)
   id               String        @id @default(uuid()) @db.Uuid
   gameSessionId    String        @map("game_session_id") @db.Uuid
   serviceRole      ServiceRole   @map("service_role")
@@ -828,7 +852,7 @@ model ServiceSession {
   gameSession      GameSession   @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
   credential       JoinCredential @relation(fields: [credentialId], references: [id], onDelete: Restrict)
 
-  @@unique([gameSessionId, serviceRole])
+  @@unique([gameSessionId, serviceRole, slot])
   @@index([gameSessionId])
   @@map("service_sessions")
 }
@@ -844,6 +868,13 @@ model ServiceSetting {
 }
 
 model Corporation {
+  estatePatents EstatePatentVersion[]
+  estates Estate[] @relation("EstateOwner")
+  rentals Estate[] @relation("EstateTenant")
+  saleOrders EstateOrder[] @relation("EstateSeller")
+  purchases EstateOrder[] @relation("EstateBuyer")
+  projectPoints Int @default(0) @map("project_points")
+  assignments Assignment[]
   id           String              @id @default(uuid()) @db.Uuid
   sessionId    String              @map("session_id") @db.Uuid
   name         String
@@ -1047,6 +1078,9 @@ model EmploymentOffer {
 }
 
 model Interview {
+  participantId String? @map("participant_id") @db.Uuid
+  participant Participant? @relation(fields: [participantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  essay String @default("")
   id             String      @id @default(uuid()) @db.Uuid
   sessionId      String      @map("session_id") @db.Uuid
   teamId         String      @map("team_id") @db.Uuid
@@ -1078,6 +1112,7 @@ model MediaPrice {
 }
 
 model MediaRequest {
+  refundedAt DateTime? @map("refunded_at")
   id             String      @id @default(uuid()) @db.Uuid
   sessionId      String      @map("session_id") @db.Uuid
   teamId         String      @map("team_id") @db.Uuid
@@ -1098,7 +1133,17 @@ model MediaRequest {
   @@map("media_requests")
 }
 
+model ParticipantAchievement {
+  participantId String @db.Uuid @map("participant_id")
+  achievementId String @db.Uuid @map("achievement_id")
+  participant Participant @relation(fields:[participantId], references:[id], onDelete:Cascade)
+  achievement Achievement @relation(fields:[achievementId], references:[id], onDelete:Cascade)
+  awardedAt DateTime @default(now()) @map("awarded_at")
+  @@id([participantId,achievementId])
+  @@map("participant_achievements")
+}
 model Achievement {
+  personalAwards ParticipantAchievement[]
   id            String            @id @default(uuid()) @db.Uuid
   code          String            @unique
   title         String
@@ -1181,6 +1226,9 @@ model MayorAppeal {
 }
 
 model MapTile {
+  estate Estate?
+  estateOrders EstateOrder[]
+  mapNumber Int @default(1) @map("map_number")
   id          String      @id @default(uuid()) @db.Uuid
   sessionId   String      @map("session_id") @db.Uuid
   x           Int
@@ -1192,7 +1240,7 @@ model MapTile {
   createdAt   DateTime    @default(now()) @map("created_at")
   session     GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
-  @@unique([sessionId, x, y])
+  @@unique([sessionId, mapNumber, x, y])
   @@index([sessionId])
   @@map("map_tiles")
 }
@@ -1217,10 +1265,13 @@ model PlacementApplication {
 }
 
 model InvestmentDeal {
+  projectId String? @db.Uuid @map("project_id")
+  project Assignment? @relation(fields:[projectId], references:[id], onDelete:SetNull, onUpdate:NoAction)
   id             String      @id @default(uuid()) @db.Uuid
   sessionId      String      @map("session_id") @db.Uuid
   corporationId  String      @map("corporation_id") @db.Uuid
-  investorTeamId String      @map("investor_team_id") @db.Uuid
+  investorNumber Int? @map("investor_number")
+  investorTeamId String?      @map("investor_team_id") @db.Uuid
   amount         Int
   returnPerCycle Int         @map("return_per_cycle")
   cycles         Int         @default(1)
@@ -1230,7 +1281,7 @@ model InvestmentDeal {
   createdAt      DateTime    @default(now()) @map("created_at")
   session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   corporation    Corporation @relation(fields: [corporationId], references: [id], onDelete: Cascade)
-  investorTeam   Team        @relation("InvestorTeam", fields: [investorTeamId], references: [id], onDelete: Cascade)
+  investorTeam   Team?        @relation("InvestorTeam", fields: [investorTeamId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, idempotencyKey])
   @@index([sessionId, investorTeamId])
@@ -1279,3 +1330,226 @@ model TenderBid {
   @@map("tender_bids")
 }
 
+
+model ServiceAccount {
+  sessionId String @map("session_id") @db.Uuid
+  role ServiceRole
+  balance Int @default(0)
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([sessionId, role])
+  @@map("service_accounts")
+}
+
+model InvestorAccount {
+  sessionId String @map("session_id") @db.Uuid
+  number Int
+  balance Int @default(0)
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  payments InvestorPayment[]
+  @@id([sessionId, number])
+  @@map("investor_accounts")
+}
+
+model InvestorPayment {
+  sessionId String @map("session_id") @db.Uuid
+  number Int
+  quarter Int
+  amount Int
+  createdAt DateTime @default(now()) @map("created_at")
+  account InvestorAccount @relation(fields: [sessionId, number], references: [sessionId, number], onDelete: Cascade, onUpdate: NoAction)
+  @@id([sessionId, number, quarter])
+  @@map("investor_payments")
+}
+model CareerSubmission {
+  id String @id @default(uuid()) @db.Uuid
+  participantId String @map("participant_id") @db.Uuid
+  taskId String @map("task_id") @db.Uuid
+  quarter Int
+  answer String
+  reward Int
+  status String @default("PENDING")
+  comment String @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  reviewedAt DateTime? @map("reviewed_at")
+  reviewerId String? @map("reviewer_id")
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  task ProfessionTask @relation(fields: [taskId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([participantId, quarter])
+  @@unique([participantId, taskId])
+  @@map("career_submissions")
+}
+
+model PersonalEntry {
+  id String @id @default(uuid()) @db.Uuid
+  participantId String @map("participant_id") @db.Uuid
+  amount Int
+  balanceAfter Int @map("balance_after")
+  reason String
+  operationKey String @unique @map("operation_key")
+  createdAt DateTime @default(now()) @map("created_at")
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@map("personal_entries")
+}
+
+model PlatformLogin {
+  sessionId String @map("session_id") @db.Uuid
+  login String
+  passwordHash String @map("password_hash")
+  participantId String? @unique @map("participant_id") @db.Uuid
+  credentialId String? @unique @map("credential_id") @db.Uuid
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  participant Participant? @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  credential JoinCredential? @relation(fields: [credentialId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([sessionId, login])
+  @@map("platform_logins")
+}
+model AccountTransfer {
+  id String @id @default(uuid()) @db.Uuid
+  sessionId String @db.Uuid @map("session_id")
+  source String
+  destination String
+  amount Int
+  comment String
+  actor String
+  quarter Int
+  operationKey String @map("operation_key")
+  reversalOf String? @unique @db.Uuid @map("reversal_of")
+  createdAt DateTime @default(now()) @map("created_at")
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  original AccountTransfer? @relation("reversal", fields: [reversalOf], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reversal AccountTransfer? @relation("reversal")
+  @@unique([sessionId, operationKey])
+  @@index([sessionId, source, createdAt], map: "account_transfers_by_source")
+  @@index([sessionId, destination, createdAt], map: "account_transfers_by_destination")
+  @@map("account_transfers")
+}
+model Assignment {
+  investments InvestmentDeal[]
+  id String @id @default(uuid()) @db.Uuid
+  sessionId String @db.Uuid @map("session_id")
+  kind String
+  customer String
+  participantId String? @db.Uuid @map("participant_id")
+  corporationId String? @db.Uuid @map("corporation_id")
+  title String
+  description String
+  reward Int
+  status String
+  checklist Json
+  comment String @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  submittedAt DateTime? @map("submitted_at")
+  completedAt DateTime? @map("completed_at")
+  operationKey String @map("operation_key")
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  corporation Corporation? @relation(fields: [corporationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  participant Participant? @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@unique([sessionId, operationKey])
+  @@map("assignments")
+}
+model Estate {
+ installment Int @default(0)
+ prepaidQuarter Int? @map("prepaid_quarter")
+ revision Int @default(0)
+  estatePatents EstatePatentVersion[]
+ id String @id @default(uuid()) @db.Uuid
+ sessionId String @db.Uuid @map("session_id")
+ ownerId String @db.Uuid @map("owner_id")
+ templateId String @db.Uuid @map("template_id")
+ purchasePrice Int @map("purchase_price")
+ baseIncome Int @map("base_income")
+ tileId String? @unique @db.Uuid @map("tile_id")
+ level Int @default(1)
+ operatingCycles Int @default(0) @map("operating_cycles")
+ firstQuarter Int? @map("first_quarter")
+ tenantId String? @db.Uuid @map("tenant_id")
+ lastRentalQuarter Int? @map("last_rental_quarter")
+ retired Boolean @default(false)
+ session GameSession @relation(fields:[sessionId], references:[id], onDelete:Cascade,onUpdate:NoAction)
+ owner Corporation @relation("EstateOwner", fields:[ownerId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+ tenant Corporation? @relation("EstateTenant", fields:[tenantId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+ template ObjectType @relation(fields:[templateId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+ tile MapTile? @relation(fields:[tileId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+ orders EstateOrder[]
+ actions EstateAction[]
+ @@index([sessionId])
+ @@map("estates")
+}
+model EstateOrder {
+ perCycle Boolean @default(false) @map("per_cycle")
+ recipientId String? @db.Uuid @map("recipient_id")
+ id String @id @default(uuid()) @db.Uuid
+ estateId String @db.Uuid @map("estate_id")
+ kind String
+ status String @default("OPEN")
+ ownerId String @db.Uuid @map("owner_id")
+ price Int @default(0)
+ duration Int @default(0)
+ tileId String? @db.Uuid @map("tile_id")
+ buyerId String? @db.Uuid @map("buyer_id")
+ createdAt DateTime @default(now()) @map("created_at")
+ estate Estate @relation(fields:[estateId], references:[id], onDelete:Cascade,onUpdate:NoAction)
+ owner Corporation @relation("EstateSeller",fields:[ownerId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ buyer Corporation? @relation("EstateBuyer",fields:[buyerId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ tile MapTile? @relation(fields:[tileId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ @@map("estate_orders")
+}
+model EstateAction {
+ beforeState Json? @map("before_state")
+ afterRevision Int? @map("after_revision")
+ sessionId String @db.Uuid @map("session_id")
+ operationKey String @map("operation_key")
+ actor String
+ payload String
+ estateId String @db.Uuid @map("estate_id")
+ session GameSession @relation(fields:[sessionId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ estate Estate @relation(fields:[estateId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ @@id([sessionId,operationKey])
+ @@map("estate_actions")
+}
+model EstatePatentVersion {
+ id String @id @default(uuid()) @db.Uuid
+ patentId String @db.Uuid @map("patent_id")
+ sessionId String @db.Uuid @map("session_id")
+ corporationId String @db.Uuid @map("corporation_id")
+ estateId String? @db.Uuid @map("estate_id")
+ category String
+ name String
+ description String
+ bonus Int
+ active Boolean
+ effectiveQuarter Int @map("effective_quarter")
+ lastQuarter Int? @map("last_quarter")
+ actor String
+ version Int
+ createdAt DateTime @default(now()) @map("created_at")
+ session GameSession @relation(fields:[sessionId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ corporation Corporation @relation(fields:[corporationId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ estate Estate? @relation(fields:[estateId],references:[id],onDelete:NoAction,onUpdate:NoAction)
+ @@unique([patentId,version])
+ @@index([sessionId])
+ @@map("estate_patent_versions")
+}
+model DelegatedSession {
+ id String @id @default(uuid()) @db.Uuid
+ sessionId String @db.Uuid @map("session_id")
+ tokenHash String @unique @map("token_hash")
+ parentHash String @map("parent_hash")
+ actor String
+ role ServiceRole
+ slot Int
+ expiresAt DateTime @map("expires_at")
+ revokedAt DateTime? @map("revoked_at")
+ session GameSession @relation(fields:[sessionId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ audit DelegationAudit[]
+ @@map("delegated_sessions")
+}
+model DelegationAudit {
+ id String @id @default(uuid()) @db.Uuid
+ delegationId String @db.Uuid @map("delegation_id")
+ operation String
+ status Int
+ createdAt DateTime @default(now()) @map("created_at")
+ delegation DelegatedSession @relation(fields:[delegationId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+ @@map("delegation_audit")
+}

@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const root = process.cwd();
 const HEALTH = "http://127.0.0.1:8080/api/health";
 
-const isWindows = process.platform === "win32";
+
 
 function say(text = "") {
   console.log(text);
@@ -77,12 +77,8 @@ async function ensureStack() {
   }
 
   say("[2/3] Запускаю приложение и публичный туннель (это займёт до 2 минут)...");
-  const child = spawn(isWindows ? "cmd.exe" : "sh", isWindows
-    ? ["/c", "npm", "run", "public"]
-    : ["-c", "npm run public"], {
-    cwd: root,
-    detached: true,
-    stdio: "ignore",
+  const child = spawn(process.execPath, [join(root, "scripts", "public-host.mjs")], {
+    cwd: root, detached: true, windowsHide: true, stdio: "ignore",
   });
   child.unref();
 
@@ -99,75 +95,6 @@ async function ensureStack() {
   return false;
 }
 
-async function ensureSession() {
-  try {
-    const response = await fetch("http://127.0.0.1:8080/api/health", { signal: AbortSignal.timeout(4000) });
-    if (!response.ok) return;
-  } catch {
-    return;
-  }
-  // Проверяем наличие активной сессии через создание: 409 = уже существует.
-  try {
-    const response = await fetch("http://127.0.0.1:8080/api/admin/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: "create" }),
-      signal: AbortSignal.timeout(20000),
-    });
-    if (response.status === 201) {
-      say("      Сессия создана автоматически.");
-    } else if (response.status === 409) {
-      // уже есть открытая сессия — ничего не делаем
-    }
-  } catch {
-    say("      Не удалось создать сессию автоматически — создайте вручную на /admin/login (команда create).");
-  }
-}
-
-async function checkTunnel() {  const url = envValue("SKYLINE_PUBLIC_BASE_URL");
-  if (url) {
-    try {
-      const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(8000) });
-      if (response.ok) {
-        say("[3/3] Публичная ссылка работает.");
-        return;
-      }
-      say("[3/3] Публичная ссылка не отвечает — пересоздаю туннель...");
-    } catch {
-      say("[3/3] Публичная ссылка недоступна — пересоздаю туннель...");
-    }
-  } else {
-    say("[3/3] Публичной ссылки нет — создаю туннель...");
-  }
-
-  spawnSync("taskkill", ["/F", "/IM", "cloudflared.exe"], { stdio: "ignore" });
-  const child = spawn(process.execPath, ["scripts/public-tunnel.mjs"], {
-    cwd: root,
-    detached: true,
-    stdio: "ignore",
-  });
-  child.unref();
-
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    await delay(2000);
-    const fresh = envValue("SKYLINE_PUBLIC_BASE_URL");
-    if (!fresh || fresh === url) continue;
-    try {
-      const response = await fetch(`${fresh}/api/health`, { signal: AbortSignal.timeout(8000) });
-      if (response.ok) {
-        say("      Новая ссылка готова.");
-        return;
-      }
-    } catch {
-      // туннель ещё поднимается
-    }
-  }
-
-  say("      Не удалось создать ссылку. Локально игра доступна: http://localhost:8080");
-  say("      Подробности: .skyline-public.log");
-}
-
-say("");
 say("Запуск проекта «Я В ДЕЛЕ»");
 say("=".repeat(58));
 
@@ -185,9 +112,9 @@ if (!stackReady) {
   process.exit(1);
 }
 
-await checkTunnel();
 
-await ensureSession();
+
+
 
 say("");
 const access = spawnSync(process.execPath, ["--env-file=.env", "scripts/print-access.mjs"], {
@@ -200,6 +127,4 @@ if (access.status !== 0) {
   process.exit(access.status ?? 1);
 }
 
-say("Приложение работает в фоне. Чтобы остановить — закройте окна node/cmd");
-say("или выполните: taskkill /F /IM node.exe (остановит все node-процессы).");
-say("");
+say("Платформа работает в фоне. Для остановки откройте «Остановить платформу.bat».");

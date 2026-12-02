@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, CircleHelp, X } from "lucide-react";
@@ -99,6 +100,7 @@ export function LobbyEntry() {
             <span className="entry-code-message" role="alert">{error}</span>
             <button className="entry-submit" type="submit" disabled={busy}>Войти в лобби <ArrowRight aria-hidden="true" /></button>
           </form>
+          <Link className="block py-2 text-center underline" href="/login">Войти по логину и паролю</Link>
         </section>
 
         {helpOpen && (

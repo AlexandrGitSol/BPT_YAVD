@@ -125,7 +125,7 @@ await step("Фаза 3: вакансия, отклик, одобрение", asy
 });
 
 await step("Фаза 3: собеседование", async () => {
-  const interview = await call("/career/interviews", { method: "POST", token: player.token, body: { action: "CREATE", profession: "Инженер", targetLevel: "senior", idempotencyKey: uuid() } });
+  const interview = await call("/career/interviews", { method: "POST", token: player.token, body: { action: "CREATE", profession: "Инженер", essay: "Умею составлять сметы и проверять расчёты.", idempotencyKey: uuid() } });
   check("запрос создан", interview.status === "PENDING");
   const decided = await call(`/career/interviews/${interview.id}/decide`, { method: "POST", token: organizer.token, body: { decision: "PASS", score: 90 } });
   check("собеседование пройдено", decided.status === "PASSED");
@@ -150,8 +150,8 @@ await step("Фаза 4: медиа — цена, заявка, публикац�
 });
 
 await step("Фаза 5: карта и размещение", async () => {
-  const seeded = await call("/map/seed", { method: "POST", token: organizer.token, body: { width: 4, height: 3 } });
-  check("карта создана 12 участков", seeded.created === 12, String(seeded.created));
+  const seeded = await call("/map/seed", { method: "POST", token: organizer.token, body: {} });
+  check("созданы две карты", seeded.total === 500);
   const map = await call("/map", { token: player.token });
   const free = map.tiles.find((tile) => tile.status === "FREE");
   const placement = await call("/map/placements", { method: "POST", token: player.token, body: { tileId: free.id, objectTypeCode: "HOUSE", idempotencyKey: uuid() } });

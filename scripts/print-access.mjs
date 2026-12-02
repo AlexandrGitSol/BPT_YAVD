@@ -1,4 +1,5 @@
 import { createDecipheriv, createHash } from "node:crypto";
+import { createInterface } from "node:readline/promises";
 import { readFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
 
@@ -71,11 +72,24 @@ console.log(line);
 if (!sessions.length) {
   console.log("");
   console.log("  Активной сессии нет.");
-  console.log("  Создайте её: откройте /admin/login и введите команду  create");
+  const creationCode = process.env.BPT_ORGANIZER_CREATE_CODE || (process.env.BPT_PUBLIC_HOST !== "1" ? "create" : null);
+  const base = publicUrl() || "http://localhost:8080";
+  if (creationCode) console.log("  Код создания сессии организатором .... " + creationCode);
+  console.log("  Вход организатора: " + base + "/admin/login");
+  if (creationCode && process.stdin.isTTY) {
+    const prompt = createInterface({ input: process.stdin, output: process.stdout });
+    const answer = await prompt.question("  Создать новую сессию и показать коды всех ролей? Введите 1 для создания или нажмите Enter для выхода: ");
+    prompt.close();
+    if (answer.trim() === "1") {
+      const response = await fetch("http://127.0.0.1:" + (process.env.SKYLINE_PROXY_PORT || "8080") + "/api/admin/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: creationCode }), signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error("Сервер отклонил создание сессии: HTTP " + response.status);
+      const created = await response.json();
+      sessions.push(await db.gameSession.findUniqueOrThrow({ where: { id: created.sessionId } }));
+    }
+  }
   console.log("");
   console.log(line);
-  await db.$disconnect();
-  process.exit(0);
+  if (!sessions.length) { await db.$disconnect(); process.exit(0); }
 }
 
 const session = sessions[0];
@@ -90,7 +104,7 @@ console.log(`  Сессия: ${session.status} · цикл ${session.currentQuar
 
 const credentials = await db.joinCredential.findMany({
   where: { sessionId: session.id, revokedAt: null },
-  select: { purpose: true, stationType: true, serviceRole: true, usesLimit: true, secretCipher: true, usedCount: true },
+  select: { purpose: true, stationType: true, slot: true, serviceRole: true, usesLimit: true, secretCipher: true, usedCount: true },
 });
 
 const value = (item) => decrypt(item.secretCipher);
@@ -130,7 +144,7 @@ if (services.length) {
   console.log("");
   console.log("  --- СЛУЖБЫ ПЛАТФОРМЫ (/service-login) ---");
   for (const service of services) {
-    const label = SERVICE_LABELS[service.serviceRole] ?? service.serviceRole;
+    const label = service.serviceRole === "INVESTOR" ? "Инвестор №" + service.slot : SERVICE_LABELS[service.serviceRole] ?? service.serviceRole;
     const used = service.usedCount > 0 ? "  (использован)" : "";
     console.log(`  ${label.padEnd(22, ".")} ${value(service)}${used}`);
   }

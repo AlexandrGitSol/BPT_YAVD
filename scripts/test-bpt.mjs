@@ -73,7 +73,30 @@ try {
   const populatedLobby = await request("/projector/state", { token: projectorToken });
   assert.deepEqual(populatedLobby.lobbyTeams.map((team) => [team.name, team.members.length]), [["Альфа БПТ", 2], ["Бета БПТ", 2]]);
   await waitFor(async () => (await request("/auth/me", { token: admin })).stations.filter((item) => item.enabled).every((item) => item.ready));
+  const city = await request("/map", { token: admin });
+  for (const number of [1, 2]) assert.equal(city.tiles.filter(tile => tile.mapNumber === number).length, 250);
+  const accounts = (token = admin) => request("/investor-accounts", { token });
+  assert.deepEqual((await accounts()).map(row => row.balance), Array(10).fill(0));
+  const investorCodes = (await request("/service/codes", { token: admin })).filter(row => row.serviceRole === "INVESTOR");
+  assert.equal(investorCodes.length, 10);
+  const investorLogin = async slot => (await request("/service/login", {
+    method: "POST", body: { code: investorCodes.find(row => row.slot === slot).code }
+  })).token;
+  const firstInvestor = await investorLogin(1);
+  const secondInvestor = await investorLogin(2);
   const started = await request("/admin/start", { method: "POST", token: admin });
+  assert.deepEqual((await accounts()).map(row => row.balance), Array(10).fill(20000));
+  const corp = await request("/corporations", { method: "POST", token: players[0].token, body: { action: "CREATE", name: "Корпорация Альфа" } });
+  const project = await request("/assignments", { method: "POST", token: admin, body: { kind: "PROJECT", target: corp.id, title: "Транспорт", description: "План маршрута", steps: ["Расчёт"], reward: 100, key: randomUUID() } });
+  const investment = { projectId: project.id, corporationId: corp.id, amount: 5000, idempotencyKey: randomUUID() };
+  const submitInvestment = () => request("/investments", { method: "POST", token: firstInvestor, body: investment });
+  const [first, retry] = await Promise.all([submitInvestment(), submitInvestment()]);
+  assert.equal(first.id, retry.id);
+  assert.equal((await request("/portfolio", { token: firstInvestor }))[0].project.title, "Транспорт");
+  await request("/investments", { method: "POST", token: firstInvestor, body: { ...investment, projectId: randomUUID(), idempotencyKey: randomUUID() }, status: 409 });
+  assert.deepEqual(await accounts(firstInvestor), [{ number: 1, balance: 15000 }]);
+  assert.deepEqual(await accounts(secondInvestor), [{ number: 2, balance: 20000 }]);
+  assert.deepEqual(await request("/portfolio", { token: secondInvestor }), []);
   const startedProjector = await request("/projector/state", { token: projectorToken });
   assert.equal(startedProjector.screen, "overview");
   assert.equal(startedProjector.playerJoinCode, null);
@@ -104,6 +127,19 @@ try {
   assert.deepEqual([house.currentPrice, house.incomePerCycle, house.lotLimit], [5000, 1300, 3]);
   const deposit = { teamId: alphaId, type: "deposit", amount: 5000, idempotencyKey: randomUUID() };
   await request("/atm/transactions", { method: "POST", token: staff.ATM.token, body: deposit });
+  await request("/media/prices", { method: "PATCH", token: admin, body: { kind: "post", price: 250 } });
+  const post = await request("/media/requests", { method: "POST", token: players[0].token, body: { kind: "post", title: "Заявка", body: "Текст", idempotencyKey: randomUUID() } });
+  await request("/wallets/transfers", { method: "POST", token: admin, body: { destination: "service:MEDIA_ADMIN", amount: 750, key: randomUUID() } });
+  const report = await request("/media", { token: admin });
+  assert.equal(report.publicationIncome, 250);
+  assert.equal(report.serviceBalance, 1000);
+  await request(`/media/requests/${post.id}/decide`, { method: "POST", token: admin, body: { decision: "APPROVE" } });
+  await request(`/media/requests/${post.id}`, { method: "PATCH", token: admin, body: { title: "Обновление", body: "Новый текст" } });
+  assert.equal((await request("/media", { token: players[0].token })).requests.find(row => row.id === post.id).body, "Новый текст");
+  for (let attempt = 0; attempt < 2; attempt++) await request(`/media/requests/${post.id}/refund`, { method: "POST", token: admin });
+  const refunded = await request("/media", { token: admin });
+  assert.equal(refunded.serviceBalance, 750);
+  assert.equal(refunded.publicationIncome, 0);
   const purchase = { objectTypeId: house.id, quantity: 1, idempotencyKey: randomUUID() };
   const bought = await request("/market/purchases", { method: "POST", token: players[0].token, body: purchase });
   assert.equal(bought.assets[0].firstProductionQuarter, 2);
@@ -150,6 +186,7 @@ try {
   await waitFor(async () => (await request("/auth/me", { token: players[0].token })).currentQuarter === 3);
   const negotiation = await request("/auth/me", { token: players[0].token });
   assert.equal(negotiation.matchPhase, "NEGOTIATION");
+  assert.deepEqual((await accounts()).map(row => row.balance), [35000, ...Array(9).fill(40000)]);
   const negotiatingPause = await request("/admin/pause", { method: "POST", token: admin });
   assert.equal(negotiatingPause.matchPhase, "PAUSED");
   await new Promise((resolve) => setTimeout(resolve, 1100));

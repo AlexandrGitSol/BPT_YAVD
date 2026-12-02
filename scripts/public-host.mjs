@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 const root = resolve(import.meta.dirname, "..");
 const envPath = join(root, ".env");
 const logPath = join(root, ".skyline-public.log");
+process.env.BPT_PUBLIC_HOST = "1";
 const proxyPort = Number(process.env.SKYLINE_PROXY_PORT ?? 8080);
 const urlPattern = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
 

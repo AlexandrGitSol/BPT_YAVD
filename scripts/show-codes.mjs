@@ -46,7 +46,7 @@ if (!sessions.length) {
     console.log(`\nСессия ${session.id} [${session.status}] создана ${session.createdAt.toISOString()}`);
     const credentials = await db.joinCredential.findMany({
       where: { sessionId: session.id, revokedAt: null },
-      select: { purpose: true, stationType: true, serviceRole: true, usesLimit: true, secretCipher: true, usedCount: true },
+      select: { purpose: true, stationType: true, slot: true, serviceRole: true, usesLimit: true, secretCipher: true, usedCount: true },
     });
     for (const item of credentials) {
       // PUBLIC_DISPLAY с usesLimit=null — это не код, а служебный токен проектора.
@@ -54,7 +54,7 @@ if (!sessions.length) {
       const label = item.purpose === "ORGANIZER_JOIN" ? "КОД АДМИНА"
         : item.purpose === "PLAYER_JOIN" ? "Код игроков"
         : item.purpose === "PUBLIC_DISPLAY" ? "Код проектора"
-        : item.purpose === "SERVICE_LOGIN" ? `Код службы ${item.serviceRole ?? ""}`.trim()
+        : item.purpose === "SERVICE_LOGIN" ? `Код службы ${item.serviceRole === "INVESTOR" ? "Инвестор №" + item.slot : item.serviceRole ?? ""}`.trim()
         : `Код станции ${item.stationType}`;
       const used = item.usedCount > 0 ? " (использован)" : "";
       console.log(`  ${label}: ${decrypt(item.secretCipher)}${used}`);

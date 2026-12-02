@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Inject, Param, Patch, Post, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, Ip, Inject, Param, Patch, Post, UnauthorizedException } from "@nestjs/common";
 import { PlatformService } from "./platform.service.js";
 
 type Json = Record<string, unknown>;
@@ -19,6 +19,16 @@ export class PlatformController {
   }
 
   // ---------- профессии, задания, названия команд ----------
+
+  @Post("career/submissions")
+  submitWork(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.submitWork(this.token(authorization), this.body(body));
+  }
+
+  @Post("career/submissions/:id/review")
+  reviewWork(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: unknown) {
+    return this.platform.reviewWork(this.token(authorization), id, this.body(body));
+  }
 
   @Post("professions")
   professions(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
@@ -49,12 +59,22 @@ export class PlatformController {
 
   // ---------- наука ----------
 
+  @Post("platform/science/patents")
+  savePatent(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.saveEstatePatent(this.token(authorization), this.body(body));
+  }
+
   @Get("platform/science")
   science(@Headers("authorization") authorization?: string) {
     return this.platform.science(this.token(authorization));
   }
 
   // ---------- службы ----------
+
+  @Post("auth/login")
+  accountLogin(@Body() body: unknown, @Ip() address: string) {
+    return this.platform.loginAccount(this.body(body), address);
+  }
 
   @Post("service/login")
   login(@Body() body: { code?: unknown }) {
@@ -67,8 +87,8 @@ export class PlatformController {
   }
 
   @Post("service/codes/:role/rotate")
-  rotate(@Headers("authorization") authorization: string | undefined, @Param("role") role: string) {
-    return this.platform.rotateServiceCode(this.token(authorization), role.toUpperCase());
+  rotate(@Headers("authorization") authorization: string | undefined, @Param("role") role: string, @Body() body?: { slot?: number }) {
+    return this.platform.rotateServiceCode(this.token(authorization), role.toUpperCase(), body?.slot ?? 1);
   }
 
   // ---------- фаза 1: банк ----------
@@ -98,6 +118,21 @@ export class PlatformController {
     return this.platform.bankTransactions(this.token(authorization));
   }
 
+  @Get("wallets")
+  wallets(@Headers("authorization") authorization?: string) {
+    return this.platform.wallets(this.token(authorization));
+  }
+
+  @Post("wallets/transfers")
+  sendFunds(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.sendFunds(this.token(authorization), this.body(body));
+  }
+
+  @Post("wallets/transfers/:id/reverse")
+  cancelFunds(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: unknown) {
+    return this.platform.cancelFunds(this.token(authorization), id, this.body(body));
+  }
+
   @Post("transfers")
   transfer(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
     return this.platform.transfer(this.token(authorization), this.body(body));
@@ -109,6 +144,21 @@ export class PlatformController {
   }
 
   // ---------- фаза 2: проекты и гранты ----------
+
+  @Get("assignments/:kind")
+  assignments(@Headers("authorization") authorization: string | undefined, @Param("kind") kind: string) {
+    return this.platform.assignments(this.token(authorization), kind);
+  }
+
+  @Post("assignments")
+  createAssignment(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.createAssignment(this.token(authorization), this.body(body));
+  }
+
+  @Post("assignments/:id")
+  changeAssignment(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: unknown) {
+    return this.platform.changeAssignment(this.token(authorization), id, this.body(body));
+  }
 
   @Get("projects")
   projects(@Headers("authorization") authorization?: string) {
@@ -189,6 +239,16 @@ export class PlatformController {
     return this.platform.mediaRequest(this.token(authorization), this.body(body));
   }
 
+  @Patch("media/requests/:id")
+  editPublication(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: unknown) {
+    return this.platform.editPublication(this.token(authorization), id, this.body(body));
+  }
+
+  @Post("media/requests/:id/refund")
+  refundMedia(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.platform.refundMedia(this.token(authorization), id);
+  }
+
   @Post("media/requests/:id/decide")
   decideMedia(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: unknown) {
     return this.platform.decideMedia(this.token(authorization), id, this.body(body));
@@ -211,14 +271,24 @@ export class PlatformController {
 
   // ---------- фаза 5: карта, инвестиции, проверки, прочее ----------
 
+  @Get("estates")
+  estates(@Headers("authorization") authorization?: string) {
+    return this.platform.estates(this.token(authorization));
+  }
+
+  @Post("estates")
+  estateAction(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.estateAction(this.token(authorization), this.body(body));
+  }
+
   @Get("map")
   mapTiles(@Headers("authorization") authorization?: string) {
     return this.platform.mapTiles(this.token(authorization));
   }
 
   @Post("map/seed")
-  seedMap(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
-    return this.platform.seedMap(this.token(authorization), this.body(body ?? {}));
+  seedMap(@Headers("authorization") authorization?: string) {
+    return this.platform.seedMap(this.token(authorization));
   }
 
   @Post("map/placements")
@@ -239,6 +309,11 @@ export class PlatformController {
   @Post("investments")
   invest(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
     return this.platform.invest(this.token(authorization), this.body(body));
+  }
+
+  @Get("investor-accounts")
+  accounts(@Headers("authorization") authorization?: string) {
+    return this.platform.investorAccounts(this.token(authorization));
   }
 
   @Get("portfolio")
@@ -274,6 +349,24 @@ export class PlatformController {
   @Post("notifications/read")
   markNotificationsRead(@Headers("authorization") authorization?: string) {
     return this.platform.markNotificationsRead(this.token(authorization));
+  }
+
+  @Post("admin/delegation")
+  delegate(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.switchService(this.token(authorization), this.body(body));
+  }
+  @Post("admin/delegation/return")
+  returnFromService(@Headers("authorization") authorization?: string) {
+    return this.platform.returnFromService(this.token(authorization));
+  }
+  @Get("admin/delegation/audit")
+  delegationAudit(@Headers("authorization") authorization?: string) {
+    return this.platform.delegationAudit(this.token(authorization));
+  }
+
+  @Post("platform/reset")
+  reset(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+    return this.platform.reset(this.token(authorization), this.body(body));
   }
 
   @Get("platform/settings")

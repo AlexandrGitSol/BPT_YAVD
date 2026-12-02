@@ -1,3 +1,5 @@
+import { delegatedActor } from "./delegation.js";
+import { payInvestors } from "./investor-payments.js";
 import { randomBytes, randomInt, createHash, createHmac, createCipheriv, createDecipheriv } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, UnauthorizedException } from "@nestjs/common";
@@ -11,7 +13,7 @@ import { calculateCycleIncome, requiredSupplier } from "./bpt-income.js";
 import { cancelOpenEvents, claimExtraLot, eventCodes, moveEventMoney, plannedEvents, resolveDueAuctionTies, settleScheduledEvent, startScheduledEvent } from "./game-events.js";
 
 const stations = Object.values(StationType);
-const bptActiveStations: ReadonlySet<StationType> = new Set([StationType.BANK, StationType.CONSTRUCTION, StationType.ATM, StationType.PATENT_OFFICE]);
+export const bptActiveStations: ReadonlySet<StationType> = new Set([StationType.BANK, StationType.CONSTRUCTION, StationType.ATM, StationType.PATENT_OFFICE]);
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const digits = "23456789";
@@ -19,7 +21,7 @@ const openSessionStatuses: SessionStatus[] = [SessionStatus.WAITING, SessionStat
 const adminPresenceStaleMs = 30_000;
 
 /** Стартовый каталог магазина: «тренды» из регламента (цена в коинах). */
-const SHOP_TREND_SEED = [
+export const SHOP_TREND_SEED = [
   { name: "Тренд на ЗОЖ", category: "Тренд", description: "Компания устраивает марафон приседаний в количестве 20.", price: 15, stock: 1 },
   { name: "Тренд на культурный код", category: "Тренд", description: "Компания проводит городской флешмоб: вся команда исполняет танец.", price: 15, stock: 1 },
   { name: "Тренд на экологию", category: "Тренд", description: "Компания за 2 минуты собирает 10 предметов мусора или сортирует материалы.", price: 15, stock: 1 },
@@ -31,7 +33,7 @@ const SHOP_TREND_SEED = [
 ];
 
 /** Базовые цены публикаций в Медиа. */
-const MEDIA_PRICE_SEED = { post: 5000, news: 10000, interview: 15000, report: 20000 };
+export const MEDIA_PRICE_SEED = { post: 5000, news: 10000, interview: 15000, report: 20000 };
 type Actor = { role: "ORGANIZER" | "PLAYER" | "STAFF" | "SERVICE"; sessionId: string; id: string; stationType?: StationType; serviceRole?: ServiceRole };
 
 @Injectable()
@@ -115,16 +117,17 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
           name: "SKYLINE", status: SessionStatus.WAITING, quarterDurationSec: 300, totalQuarters: 10, configVersion: 2,
           organizerTokenHash: this.tokenHash(organizerToken),
         } });
+        await tx.investorAccount.createMany({ data: Array.from({ length: 10 }, (_, index) => ({ sessionId: created.id, number: index + 1 })) });
         await tx.joinCredential.createMany({ data: [
           { sessionId: created.id, purpose: CredentialPurpose.PLAYER_JOIN, secretHash: this.codeHash(playerCode), secretCipher: this.encrypt(playerCode) },
           { sessionId: created.id, purpose: CredentialPurpose.ORGANIZER_JOIN, secretHash: this.codeHash(organizerCode), secretCipher: this.encrypt(organizerCode) },
           { sessionId: created.id, purpose: CredentialPurpose.PUBLIC_DISPLAY, secretHash: this.codeHash(projectorCode), secretCipher: this.encrypt(projectorCode), usesLimit: 1 },
           { sessionId: created.id, purpose: CredentialPurpose.PUBLIC_DISPLAY, secretHash: this.tokenHash(projectorToken), secretCipher: this.encrypt(projectorToken) },
           ...staffCodes.map(({ stationType, code }) => ({ sessionId: created.id, purpose: CredentialPurpose.STAFF_LOGIN, stationType, secretHash: this.codeHash(code), secretCipher: this.encrypt(code), usesLimit: 1 })),
-          ...Object.values(ServiceRole).map((serviceRole) => {
+          ...Object.values(ServiceRole).flatMap(serviceRole => Array.from({ length: serviceRole === "INVESTOR" ? 10 : 1 }, (_, index) => {
             const code = this.staffCode();
-            return { sessionId: created.id, purpose: CredentialPurpose.SERVICE_LOGIN, serviceRole, secretHash: this.codeHash(code), secretCipher: this.encrypt(code), usesLimit: 1 };
-          }),
+            return { sessionId: created.id, purpose: CredentialPurpose.SERVICE_LOGIN, serviceRole, slot: index + 1, secretHash: this.codeHash(code), secretCipher: this.encrypt(code), usesLimit: 1 };
+          })),
         ] });
         await tx.projectorState.create({ data: { sessionId: created.id } });
         await tx.stationReadiness.createMany({ data: stations.map((stationType) => ({ sessionId: created.id, stationType, enabled: bptActiveStations.has(stationType), required: bptActiveStations.has(stationType) })) });
@@ -246,6 +249,8 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
     if (player) return { role: "PLAYER", sessionId: player.sessionId, id: player.id };
     if (staff && !staff.revokedAt) return { role: "STAFF", sessionId: staff.gameSessionId, id: staff.id, stationType: staff.stationType };
     if (service && !service.revokedAt) return { role: "SERVICE", sessionId: service.gameSessionId, id: service.id, serviceRole: service.serviceRole };
+    const delegated = await delegatedActor(this.db, hash);
+    if (delegated) return delegated;
     throw new UnauthorizedException("Сессия устройства не найдена");
   }
 
@@ -564,6 +569,7 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
       if (!updated.count) throw new ConflictException("Матч уже начался");
       await tx.projectorState.upsert({ where: { sessionId: actor.sessionId }, create: { sessionId: actor.sessionId, screen: "overview" }, update: { screen: "overview", changedAt: new Date() } });
       await tx.quarterRun.create({ data: { sessionId: actor.sessionId, quarterNumber: 1, status: "STARTED", ruleVersion: current.configVersion } });
+      await payInvestors(tx, actor.sessionId, 1);
       await this.recordScoreSnapshot(tx, actor.sessionId, 0, MatchSnapshotPhase.START);
       const firstEvent = plannedEvents(current.scheduledEvents).find((event) => event.cycle === 1);
       if (firstEvent) await startScheduledEvent(tx, actor.sessionId, firstEvent);
@@ -1547,9 +1553,11 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
         return true;
       });
     }
+    socket.data.platformOnly = socket.handshake.auth.screen === "platform" && actor.role !== "STAFF";
     socket.join(actor.sessionId);
     if (actor.role === "STAFF") await this.updateReadiness(actor, true);
-    socket.emit("lobby:snapshot", await this.snapshot(token));
+    if (socket.data.platformOnly) socket.emit("platform:ready");
+    else socket.emit("lobby:snapshot", await this.snapshot(token));
     socket.on("skyline:ping", (ack?: (response: { ok: boolean; serverTime: number }) => void) => ack?.({ ok: true, serverTime: Date.now() }));
     socket.on("disconnect", () => { void this.disconnect(actor, socket.id).catch((error) => console.error("Admin disconnect failed", error)); });
     if (!socket.connected) await this.disconnect(actor, socket.id);
@@ -1639,6 +1647,10 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
             await this.recordScoreSnapshot(tx, current.id, quarter, MatchSnapshotPhase.QUARTER);
             if (quarter < current.totalQuarters) await tx.quarterRun.upsert({ where: { sessionId_quarterNumber: { sessionId: current.id, quarterNumber: quarter + 1 } }, create: { sessionId: current.id, quarterNumber: quarter + 1, status: "STARTED", ruleVersion: current.configVersion }, update: {} });
           }
+          const startedQuarter = phase?.quarter ?? due;
+          for (let quarter = Math.max(1, current.currentQuarter); quarter <= startedQuarter; quarter++) {
+            await payInvestors(tx, current.id, quarter);
+          }
           if (phase?.kind === "CYCLE") {
             const scheduled = schedule.find((event) => event.cycle === phase.quarter);
             if (scheduled) eventChanged = await startScheduledEvent(tx, current.id, scheduled) || eventChanged;
@@ -1662,6 +1674,7 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
     for (const socket of this.io.sockets.sockets.values()) {
       if (socket.data.actor?.sessionId !== sessionId) continue;
       try {
+        if (socket.data.platformOnly) { socket.emit("platform:changed"); continue; }
         const state = await this.snapshot(socket.data.token);
         socket.emit("lobby:snapshot", state);
         if (started) socket.emit("match:started", state);
