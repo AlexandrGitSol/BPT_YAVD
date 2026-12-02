@@ -1,7 +1,9 @@
+import { delegatedActor } from "./delegation.js";
+import { payInvestors } from "./investor-payments.js";
 import { randomBytes, randomInt, createHash, createHmac, createCipheriv, createDecipheriv } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, UnauthorizedException } from "@nestjs/common";
-import { CredentialPurpose, MatchSnapshotPhase, Prisma, PrismaClient, SessionStatus, StationType } from "@prisma/client";
+import { CredentialPurpose, MatchSnapshotPhase, Prisma, PrismaClient, ServiceRole, SessionStatus, StationType } from "@prisma/client";
 import type { Server, Socket } from "socket.io";
 import { completedQuarters, matchPhaseAt, quarterAt, sessionExpired } from "./quarter-timing.js";
 import { settleQuarter } from "./quarter-production.js";
@@ -11,13 +13,28 @@ import { calculateCycleIncome, requiredSupplier } from "./bpt-income.js";
 import { cancelOpenEvents, claimExtraLot, eventCodes, moveEventMoney, plannedEvents, resolveDueAuctionTies, settleScheduledEvent, startScheduledEvent } from "./game-events.js";
 
 const stations = Object.values(StationType);
-const bptActiveStations: ReadonlySet<StationType> = new Set([StationType.BANK, StationType.CONSTRUCTION, StationType.ATM, StationType.PATENT_OFFICE]);
+export const bptActiveStations: ReadonlySet<StationType> = new Set([StationType.BANK, StationType.CONSTRUCTION, StationType.ATM, StationType.PATENT_OFFICE]);
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const digits = "23456789";
 const openSessionStatuses: SessionStatus[] = [SessionStatus.WAITING, SessionStatus.ACTIVE, SessionStatus.PAUSED];
 const adminPresenceStaleMs = 30_000;
-type Actor = { role: "ORGANIZER" | "PLAYER" | "STAFF"; sessionId: string; id: string; stationType?: StationType };
+
+/** Стартовый каталог магазина: «тренды» из регламента (цена в коинах). */
+export const SHOP_TREND_SEED = [
+  { name: "Тренд на ЗОЖ", category: "Тренд", description: "Компания устраивает марафон приседаний в количестве 20.", price: 15, stock: 1 },
+  { name: "Тренд на культурный код", category: "Тренд", description: "Компания проводит городской флешмоб: вся команда исполняет танец.", price: 15, stock: 1 },
+  { name: "Тренд на экологию", category: "Тренд", description: "Компания за 2 минуты собирает 10 предметов мусора или сортирует материалы.", price: 15, stock: 1 },
+  { name: "Тренд на бодрое утро", category: "Тренд", description: "Компания проводит командную зарядку для другой компании.", price: 15, stock: 1 },
+  { name: "Тренд на креатив", category: "Тренд", description: "Компания придумывает рекламный слоган и презентует его администрации.", price: 15, stock: 1 },
+  { name: "Тренд на единство", category: "Тренд", description: "Вся компания делает общее фото с оригинальной командной позой.", price: 15, stock: 1 },
+  { name: "Тренд на добрые дела", category: "Тренд", description: "Компания выполняет небольшое полезное действие для другой компании.", price: 15, stock: 1 },
+  { name: "Тренд на популярность", category: "Тренд", description: "Компания придумывает кричалку и исполняет её перед жителями города.", price: 15, stock: 1 },
+];
+
+/** Базовые цены публикаций в Медиа. */
+export const MEDIA_PRICE_SEED = { post: 5000, news: 10000, interview: 15000, report: 20000 };
+type Actor = { role: "ORGANIZER" | "PLAYER" | "STAFF" | "SERVICE"; sessionId: string; id: string; stationType?: StationType; serviceRole?: ServiceRole };
 
 @Injectable()
 export class LobbyService implements OnModuleInit, OnModuleDestroy {
@@ -100,17 +117,26 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
           name: "SKYLINE", status: SessionStatus.WAITING, quarterDurationSec: 300, totalQuarters: 10, configVersion: 2,
           organizerTokenHash: this.tokenHash(organizerToken),
         } });
+        await tx.investorAccount.createMany({ data: Array.from({ length: 10 }, (_, index) => ({ sessionId: created.id, number: index + 1 })) });
         await tx.joinCredential.createMany({ data: [
           { sessionId: created.id, purpose: CredentialPurpose.PLAYER_JOIN, secretHash: this.codeHash(playerCode), secretCipher: this.encrypt(playerCode) },
           { sessionId: created.id, purpose: CredentialPurpose.ORGANIZER_JOIN, secretHash: this.codeHash(organizerCode), secretCipher: this.encrypt(organizerCode) },
           { sessionId: created.id, purpose: CredentialPurpose.PUBLIC_DISPLAY, secretHash: this.codeHash(projectorCode), secretCipher: this.encrypt(projectorCode), usesLimit: 1 },
           { sessionId: created.id, purpose: CredentialPurpose.PUBLIC_DISPLAY, secretHash: this.tokenHash(projectorToken), secretCipher: this.encrypt(projectorToken) },
           ...staffCodes.map(({ stationType, code }) => ({ sessionId: created.id, purpose: CredentialPurpose.STAFF_LOGIN, stationType, secretHash: this.codeHash(code), secretCipher: this.encrypt(code), usesLimit: 1 })),
+          ...Object.values(ServiceRole).flatMap(serviceRole => Array.from({ length: serviceRole === "INVESTOR" ? 10 : 1 }, (_, index) => {
+            const code = this.staffCode();
+            return { sessionId: created.id, purpose: CredentialPurpose.SERVICE_LOGIN, serviceRole, slot: index + 1, secretHash: this.codeHash(code), secretCipher: this.encrypt(code), usesLimit: 1 };
+          })),
         ] });
         await tx.projectorState.create({ data: { sessionId: created.id } });
         await tx.stationReadiness.createMany({ data: stations.map((stationType) => ({ sessionId: created.id, stationType, enabled: bptActiveStations.has(stationType), required: bptActiveStations.has(stationType) })) });
         const objects = await tx.objectType.findMany({ select: { id: true, purchaseBasePrice: true } });
         await tx.objectPrice.createMany({ data: objects.map((item) => ({ sessionId: created.id, objectTypeId: item.id, currentPrice: item.purchaseBasePrice })) });
+        // Магазин: стартовый набор «трендов» из регламента организаторов.
+        await tx.shopProduct.createMany({ data: SHOP_TREND_SEED.map((item) => ({ sessionId: created.id, ...item })) });
+        // Цены публикаций по умолчанию.
+        await tx.mediaPrice.createMany({ data: Object.entries(MEDIA_PRICE_SEED).map(([kind, price]) => ({ sessionId: created.id, kind, price })) });
         return created;
       });
       return { token: organizerToken, sessionId: session.id, role: "ORGANIZER", snapshot: await this.snapshot(organizerToken) };
@@ -211,16 +237,20 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
   async actor(token: string): Promise<Actor> {
     if (!token || token.length < 32) throw new UnauthorizedException("Токен отсутствует");
     const hash = this.tokenHash(token);
-    const [organizer, additionalOrganizer, player, staff] = await Promise.all([
+    const [organizer, additionalOrganizer, player, staff, service] = await Promise.all([
       this.db.gameSession.findUnique({ where: { organizerTokenHash: hash } }),
       this.db.organizerSession.findUnique({ where: { sessionTokenHash: hash } }),
       this.db.participant.findUnique({ where: { sessionTokenHash: hash } }),
       this.db.staffSession.findUnique({ where: { sessionTokenHash: hash } }),
+      this.db.serviceSession.findUnique({ where: { sessionTokenHash: hash } }),
     ]);
     if (organizer) return { role: "ORGANIZER", sessionId: organizer.id, id: organizer.id };
     if (additionalOrganizer && !additionalOrganizer.revokedAt) return { role: "ORGANIZER", sessionId: additionalOrganizer.gameSessionId, id: additionalOrganizer.id };
     if (player) return { role: "PLAYER", sessionId: player.sessionId, id: player.id };
     if (staff && !staff.revokedAt) return { role: "STAFF", sessionId: staff.gameSessionId, id: staff.id, stationType: staff.stationType };
+    if (service && !service.revokedAt) return { role: "SERVICE", sessionId: service.gameSessionId, id: service.id, serviceRole: service.serviceRole };
+    const delegated = await delegatedActor(this.db, hash);
+    if (delegated) return delegated;
     throw new UnauthorizedException("Сессия устройства не найдена");
   }
 
@@ -307,9 +337,9 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
       permitsByTeam: actor.role === "PLAYER" ? undefined : Object.fromEntries(session.teams.map((team) => [team.id, session.eventPermits.filter((permit) => permit.teamId === team.id && !permit.usedAt).length])),
       matchPhase: session.status === SessionStatus.PAUSED ? "PAUSED" : session.startsAt ? matchPhaseAt(session.startsAt, session.quarterDurationSec, session.totalQuarters, new Date(), session.negotiationAfterCycles)?.kind ?? "OVERTIME" : "WAITING",
       serverTime: Date.now(), sequence: session.eventSequence, role: actor.role, results, resultHistory,
-      stationType: actor.stationType ?? null, participantId: player?.id ?? null, teamId: player?.teamId ?? null,
+      stationType: actor.stationType ?? null, serviceRole: actor.serviceRole ?? null, participantId: player?.id ?? null, teamId: player?.teamId ?? null,
       disqualified: !!player?.disqualifiedAt, teams,
-      assets: assets.map((asset) => ({ id: asset.id, code: asset.objectType.code, label: asset.objectType.label, category: asset.objectType.category, quantity: asset.quantity, purchaseTotal: asset.totalPrice ?? asset.quantity * (asset.unitPrice ?? asset.objectType.purchaseBasePrice), incomePerCycle: asset.objectType.incomePerCycle, builtInQuarter: asset.builtInQuarter, firstProductionQuarter: asset.firstProductionQuarter, yields: asset.objectType.yields.map((item) => ({ code: item.resourceType.code, label: item.resourceType.label, unitsPerQuarter: item.unitsPerQuarter })) })),
+      assets: assets.map((asset) => ({ id: asset.id, code: asset.objectType.code, label: asset.objectType.label, category: asset.objectType.category, quantity: asset.quantity, purchaseTotal: asset.totalPrice ?? asset.quantity * (asset.unitPrice ?? asset.objectType.purchaseBasePrice), incomePerCycle: asset.objectType.incomePerCycle, utilityCost: asset.objectType.utilityCost, supplierCode: asset.objectType.supplierCode, builtInQuarter: asset.builtInQuarter, firstProductionQuarter: asset.firstProductionQuarter, yields: asset.objectType.yields.map((item) => ({ code: item.resourceType.code, label: item.resourceType.label, unitsPerQuarter: item.unitsPerQuarter })) })),
       incomePreview: informationHidden ? null : player?.teamId ? calculateCycleIncome(incomeAssets.map((asset) => ({ id: asset.id, teamId: asset.teamId, code: asset.objectType.code, quantity: asset.quantity, firstProductionQuarter: asset.firstProductionQuarter, netIncome: asset.objectType.incomePerCycle, listedIncome: Number((asset.objectType.productionRules as { listedIncome?: number }).listedIncome ?? asset.objectType.incomePerCycle) })), playerPatents.map((patent) => ({ ownedObjectId: patent.ownedObjectId, registeredQuarter: patent.registeredQuarter, duration: patent.duration, coefficientBasisPoints: patent.coefficientBasisPoints })), Math.max(1, session.currentQuarter), incomeSupplies.filter((item): item is typeof item & { startsQuarter: number } => item.startsQuarter !== null).map((item) => ({ sourceAssetId: item.sourceAssetId, targetAssetId: item.targetAssetId, targetUnitIndex: item.targetUnitIndex, startsQuarter: item.startsQuarter, endsQuarter: item.endsQuarter, duration: item.duration }))).get(player.teamId) ?? 0 : 0,
       loan: playerLoan ? { id: playerLoan.id, principal: playerLoan.principal, total: playerLoan.totalDue, remaining: loanPayoff(playerLoan, session.currentQuarter).due, accruedInterest: loanPayoff(playerLoan, session.currentQuarter).interest, paymentPerQuarter: loanQuote(playerLoan.principal, playerLoan.rateBasisPoints, playerLoan.quarters).paymentPerQuarter } : null,
       transactions: transactions.map((item) => ({ id: item.id, teamId: item.teamId, type: item.operationType === "ATM_DEPOSIT" ? "deposit" : "withdraw", amount: Math.abs(item.amountSigned), createdAt: item.createdAt.toISOString() })),
@@ -539,6 +569,7 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
       if (!updated.count) throw new ConflictException("Матч уже начался");
       await tx.projectorState.upsert({ where: { sessionId: actor.sessionId }, create: { sessionId: actor.sessionId, screen: "overview" }, update: { screen: "overview", changedAt: new Date() } });
       await tx.quarterRun.create({ data: { sessionId: actor.sessionId, quarterNumber: 1, status: "STARTED", ruleVersion: current.configVersion } });
+      await payInvestors(tx, actor.sessionId, 1);
       await this.recordScoreSnapshot(tx, actor.sessionId, 0, MatchSnapshotPhase.START);
       const firstEvent = plannedEvents(current.scheduledEvents).find((event) => event.cycle === 1);
       if (firstEvent) await startScheduledEvent(tx, actor.sessionId, firstEvent);
@@ -787,6 +818,8 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
     return types.map((type) => ({
       id: type.id, code: type.code, category: type.category,
       label: type.label, buyoutPrice: type.buyoutPrice, incomePerCycle: type.incomePerCycle, lotLimit: type.lotLimit,
+      utilityCost: type.utilityCost, supplierCode: type.supplierCode, cityLimit: type.cityLimit,
+      cityRemaining: Math.max(0, type.cityLimit - (counts.find((count) => count.objectTypeId === type.id)?._sum.quantity ?? 0)),
       currentPrice: objectPrices.find((item) => item.objectTypeId === type.id)?.currentPrice ?? type.purchaseBasePrice,
       builtCount: counts.find((count) => count.objectTypeId === type.id)?._sum.quantity ?? 0,
       yields: type.yields.map((item) => ({ code: item.resourceType.code, label: item.resourceType.label, unitsPerQuarter: item.unitsPerQuarter, currentUnitPrice: resourcePrices.find((price) => price.resourceTypeId === item.resourceTypeId)?.currentUnitPrice ?? item.resourceType.baseUnitPrice })),
@@ -1520,9 +1553,11 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
         return true;
       });
     }
+    socket.data.platformOnly = socket.handshake.auth.screen === "platform" && actor.role !== "STAFF";
     socket.join(actor.sessionId);
     if (actor.role === "STAFF") await this.updateReadiness(actor, true);
-    socket.emit("lobby:snapshot", await this.snapshot(token));
+    if (socket.data.platformOnly) socket.emit("platform:ready");
+    else socket.emit("lobby:snapshot", await this.snapshot(token));
     socket.on("skyline:ping", (ack?: (response: { ok: boolean; serverTime: number }) => void) => ack?.({ ok: true, serverTime: Date.now() }));
     socket.on("disconnect", () => { void this.disconnect(actor, socket.id).catch((error) => console.error("Admin disconnect failed", error)); });
     if (!socket.connected) await this.disconnect(actor, socket.id);
@@ -1612,6 +1647,10 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
             await this.recordScoreSnapshot(tx, current.id, quarter, MatchSnapshotPhase.QUARTER);
             if (quarter < current.totalQuarters) await tx.quarterRun.upsert({ where: { sessionId_quarterNumber: { sessionId: current.id, quarterNumber: quarter + 1 } }, create: { sessionId: current.id, quarterNumber: quarter + 1, status: "STARTED", ruleVersion: current.configVersion }, update: {} });
           }
+          const startedQuarter = phase?.quarter ?? due;
+          for (let quarter = Math.max(1, current.currentQuarter); quarter <= startedQuarter; quarter++) {
+            await payInvestors(tx, current.id, quarter);
+          }
           if (phase?.kind === "CYCLE") {
             const scheduled = schedule.find((event) => event.cycle === phase.quarter);
             if (scheduled) eventChanged = await startScheduledEvent(tx, current.id, scheduled) || eventChanged;
@@ -1635,6 +1674,7 @@ export class LobbyService implements OnModuleInit, OnModuleDestroy {
     for (const socket of this.io.sockets.sockets.values()) {
       if (socket.data.actor?.sessionId !== sessionId) continue;
       try {
+        if (socket.data.platformOnly) { socket.emit("platform:changed"); continue; }
         const state = await this.snapshot(socket.data.token);
         socket.emit("lobby:snapshot", state);
         if (started) socket.emit("match:started", state);

@@ -44,7 +44,7 @@ export function AdminLogin() {
   }
   return <main className="min-h-svh bg-[#f1f1f1] text-[#071632]"><div className="mx-auto min-h-svh max-w-[430px] bg-white shadow-sm"><Header caption="Администратор" />
     <form className="space-y-5 px-6 pt-12" onSubmit={submit}>
-      <div><Shield className="mb-3 size-9 text-[#40a89c]" /><h1 className="text-[26px] font-extrabold">Вход администратора</h1><p className="mt-1 text-sm text-[#61759b]">Введите create, код структуры или многоразовый код организатора</p></div>
+      <div><Shield className="mb-3 size-9 text-[#40a89c]" /><h1 className="text-[26px] font-extrabold">Вход администратора</h1><p className="mt-1 text-sm text-[#61759b]">Введите код создания сессии, код структуры или код организатора</p></div>
       <label className="block text-sm font-semibold text-[#61759b]">Команда или код<input className="mt-2 h-12 w-full rounded-[7px] border border-[#d0e7e3] px-4 text-lg font-bold outline-none focus:border-[#40a89c]" value={code} onChange={(event) => { setCode(event.target.value); setError(""); }} autoCapitalize="none" autoComplete="off" spellCheck={false} /></label>
       <ErrorText value={error} />
       <button className="flex h-13 w-full items-center justify-center gap-2 rounded-[7px] bg-[#40a89c] font-bold text-white disabled:opacity-50" disabled={busy || !code} type="submit">Войти <LogIn size={19} /></button>

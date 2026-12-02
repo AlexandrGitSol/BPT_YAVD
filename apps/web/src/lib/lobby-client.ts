@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
 
-export type LobbyRole = "ORGANIZER" | "STAFF" | "PLAYER";
+export type LobbyRole = "ORGANIZER" | "STAFF" | "PLAYER" | "SERVICE";
 export type Station = { type: string; enabled: boolean; ready: boolean; assigned: boolean };
 export type LobbyPlayer = { id: string; teamId: string | null; displayName: string; disqualified: boolean };
 export type LobbyTeam = { id: string; name: string; code: string; color: string; avatar: number; balance: number; assetsCount: number; buildings?: Record<string, number>; members: number; participants?: LobbyPlayer[] };
@@ -60,6 +60,8 @@ function parseAccess(stored: string | null): Access | null {
 export function getTabAccess(): Access | null { return parseAccess(sessionStorage.getItem(key)); }
 
 export function getAccess(): Access | null {
+  const delegated = parseAccess(sessionStorage.getItem("bpt-service-mode"));
+  if (delegated) return delegated;
   const tabValue = sessionStorage.getItem(key);
   if (tabValue !== null) return parseAccess(tabValue);
   const access = parseAccess(localStorage.getItem(key));
@@ -73,16 +75,22 @@ export function saveAccess(value: Access) {
 }
 
 export function clearAccess() {
+  sessionStorage.removeItem("bpt-service-mode");
   const access = getAccess();
   sessionStorage.setItem(key, "");
   if (access && parseAccess(localStorage.getItem(key))?.token === access.token) localStorage.removeItem(key);
 }
 
 function origin() {
+  if (process.env.NEXT_PUBLIC_SAME_ORIGIN === "1") return "";
   if (typeof window === "undefined") return "";
   if (!["localhost", "127.0.0.1"].includes(window.location.hostname)) return "";
   const apiPort = window.location.port === "3000" ? "3001" : window.location.port === "3002" ? "3003" : null;
   return apiPort ? `${window.location.protocol}//127.0.0.1:${apiPort}` : "";
+}
+
+export function platformSocket(token: string) {
+  return io(origin() || undefined, { path: "/socket.io", auth: { token, screen: "platform" }, transports: ["websocket", "polling"] });
 }
 
 export async function api<T>(path: string, options: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {

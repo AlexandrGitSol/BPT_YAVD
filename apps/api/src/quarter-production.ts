@@ -1,3 +1,4 @@
+import { settleEstates } from "./estate.js";
 import { Prisma, QuarterRunStatus } from "@prisma/client";
 import { calculateCycleIncome } from "./bpt-income.js";
 
@@ -28,6 +29,7 @@ export async function settleQuarter(tx: Prisma.TransactionClient, sessionId: str
     await tx.team.update({ where: { id: teamId }, data: { electronicBalance: balanceAfter } });
     await tx.ledgerEntry.create({ data: { sessionId, teamId, quarterRunId: run.id, operationType: "BUILDING_INCOME", amountSigned: amount, balanceAfter, idempotencyKey: `${quarterNumber}:${teamId}` } });
   }
+  await settleEstates(tx, sessionId, quarterNumber);
   await tx.quarterRun.update({ where: { id: run.id }, data: { status: QuarterRunStatus.COMMITTED, finishedAt: new Date() } });
   return true;
 }

@@ -1,0 +1,21 @@
+node_modules/
+.next*/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+.edge-*/
+.tmp-*.png
+scripts/local-simulator/
+artifacts/
+
+# Secrets: никогда не коммитить
+ngrok token.txt
+*.curlrc
+*.pem
+*.key
+ngrok.yml
+

@@ -10,7 +10,7 @@ await new Promise((resolve, reject) => {
   probe.listen(3101, "127.0.0.1", () => probe.close(resolve));
 });
 
-const env = { ...process.env, DATABASE_URL: testUrl, SHADOW_DATABASE_URL: testUrl, PORT: "3101", LOG_LEVEL: "error" };
+const env = { ...process.env, BPT_ORGANIZER_CREATE_CODE: "", BPT_PUBLIC_HOST: "0", DATABASE_URL: testUrl, SHADOW_DATABASE_URL: testUrl, PORT: "3101", LOG_LEVEL: "error" };
 const migration = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env, stdio: "inherit" });
 if (migration.status !== 0) process.exit(migration.status ?? 1);
 

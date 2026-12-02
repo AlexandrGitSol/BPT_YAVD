@@ -1,0 +1,2346 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#45998c">
+<title>Финал БПТ — Платформа</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #eef6f5;
+  --panel: #ffffff;
+  --panel2: #f0f4f5;
+  --border: #dce4e6;
+  --text: #111111;
+  --muted: #6b7a7d;
+  
+  --teal: #55b3a5;
+  --teal-dark: #45998c;
+  --teal-deep: #357a70;
+  --teal-light: #e8f4f2;
+  --crimson: #d62d64;
+  --crimson-hover: #b52252;
+  --white: #ffffff;
+  
+  --success: #2e7d32;
+  --danger: #d32f2f;
+  --warning: #f57c00;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{
+  font-family: 'Inter', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height:100vh;
+  font-size:14px;
+  line-height: 1.5;
+  overscroll-behavior-y: contain;
+}
+button, input, select, textarea { font-family: inherit; touch-action: manipulation; }
+
+h1,h2,h3,h4,h5,h6,.logo,.stat-value,.btn,.role-badge {
+  font-family: 'Montserrat', sans-serif;
+}
+h1, h2 { font-weight: 800; text-transform: uppercase; letter-spacing: -0.5px; }
+h2 { font-size: 22px; color: var(--teal-dark); margin-bottom: 20px; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--teal-deep); margin-bottom: 12px; font-weight: 700;}
+
+/* LOGIN */
+.login-wrap{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;background: linear-gradient(135deg, var(--teal) 0%, var(--teal-dark) 100%);}
+.login-card{background:var(--white);padding:40px 32px;border-radius:24px;width:100%;max-width:460px;box-shadow: 0 20px 40px rgba(0,0,0,0.15);}
+.login-card h1{font-size:28px;margin-bottom:12px;color:var(--teal-dark); text-transform: uppercase;}
+.login-card h1 span { color: var(--crimson); }
+.login-card p{color:var(--muted);margin-bottom:28px;font-size:14px;line-height:1.6;}
+.login-card input{width:100%;padding:16px;background:var(--bg);border:2px solid transparent;border-radius:12px;color:var(--text);margin-bottom:16px;font-size:15px;transition:0.2s;}
+.login-card input:focus{outline:none;border-color:var(--teal); background: #fff;}
+.login-hint{margin-top:20px;padding:16px;background:var(--teal-light);border-radius:12px;font-size:12px;color:var(--text);line-height:1.9;}
+.login-hint b{color:var(--crimson);}
+.login-hint code{color:var(--teal-dark);background:var(--white);padding:2px 6px;border-radius:4px;font-family:monospace;font-size:11px; font-weight: 600;}
+
+/* BUTTONS */
+.btn{padding:12px 24px;border:none;border-radius:30px;font-weight:700;font-size:14px;transition:all 0.15s; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;}
+.btn:hover{transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.1);}
+.btn:active{transform: scale(0.97);}
+.btn-primary{background:var(--crimson);color:var(--white);}
+.btn-primary:hover{background:var(--crimson-hover);}
+.btn-secondary{background:var(--teal);color:var(--white);}
+.btn-outline{background:transparent;color:var(--text);border:2px solid var(--border);}
+.btn-outline:hover{border-color:var(--text);}
+.btn-success{background:var(--success);color:var(--white);}
+.btn-warning{background:var(--warning);color:var(--white);}
+.btn-danger{background:var(--danger);color:var(--white);}
+.btn-sm{padding:8px 16px;font-size:12px; border-radius: 20px;}
+.btn-lg{padding:16px 32px;font-size:16px; border-radius: 40px;}
+
+/* LAYOUT */
+.app{display:flex;flex-direction:column;min-height:100vh;}
+
+/* HEADER */
+.header{
+  background: linear-gradient(90deg, var(--teal) 0%, var(--teal-dark) 100%);
+  border-bottom:2px solid var(--teal-deep);
+  display:flex;
+  align-items:center;
+  padding:14px 24px;
+  gap:24px;
+  position:sticky;
+  top:0;
+  z-index:100;
+  flex-wrap:wrap;
+  box-shadow: 0 4px 20px rgba(53,122,112,0.25);
+}
+.logo-container { display: flex; align-items: center; gap: 16px; flex-shrink: 0;}
+.logo {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 900;
+  font-size: 20px;
+  color: var(--white);
+  text-transform: uppercase;
+  white-space: nowrap;
+  letter-spacing: 0.5px;
+}
+.nav-container {
+  flex: 1;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.nav-container::-webkit-scrollbar { height: 4px; }
+.nav-container::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.4); border-radius: 4px; }
+.nav-container::-webkit-scrollbar-track { background: rgba(255,255,255,0.1); }
+.nav-links {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.nav-links a {
+  padding: 9px 16px;
+  color: rgba(255,255,255,0.88);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 22px;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+  touch-action: manipulation;
+  user-select: none;
+}
+.nav-links a:hover { background: rgba(255,255,255,0.16); color: var(--white); }
+.nav-links a.active { background: var(--white); color: var(--teal-dark); box-shadow: 0 2px 10px rgba(0,0,0,0.14); font-weight: 700; }
+
+.user-info {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: auto;
+}
+.user-details { text-align: right; }
+.user-name{font-weight:700;font-size:15px; font-family: 'Montserrat', sans-serif; color: var(--white);}
+.role-badge{padding:4px 12px;background:var(--teal-light);color:var(--teal-dark);border-radius:20px;font-size:11px;font-weight:700; text-transform: uppercase; letter-spacing: 0.5px;}
+.header .role-badge{background: rgba(255,255,255,0.22); color: var(--white);}
+.header .btn-outline{background:transparent;color:var(--white);border:2px solid rgba(255,255,255,0.5);}
+.header .btn-outline:hover{border-color:var(--white); background: rgba(255,255,255,0.12); color: var(--white);}
+
+.main{flex:1;padding:28px;}
+
+/* TIMER */
+.timer{display:flex;align-items:center;gap:8px;padding:8px 16px;background:var(--bg);border-radius:30px;font-weight:800;font-size:14px; font-family: 'Montserrat', sans-serif;}
+.timer.running{color:var(--white); background: var(--crimson);}
+.timer.warning{color:var(--white); background: var(--warning); animation: pulse 1s infinite;}
+.header .timer{background: rgba(255,255,255,0.2); color: var(--white);}
+.header .timer.running{background: var(--crimson);}
+.header .timer.warning{background: var(--warning);}
+
+/* CARDS & GRID */
+.card{background:var(--panel);border-radius:20px;padding:24px;margin-bottom:24px; box-shadow: 0 4px 20px rgba(0,0,0,0.03); border: 1px solid var(--border); border-top: 4px solid var(--teal);}
+.grid{display:grid;gap:20px;}
+.grid-2{grid-template-columns:repeat(2,1fr);}
+.grid-3{grid-template-columns:repeat(3,1fr);}
+.grid-4{grid-template-columns:repeat(4,1fr);}
+
+/* STATS */
+.stat{background:var(--teal-light);padding:22px;border-radius:16px; display: flex; flex-direction: column; justify-content: center; border-left: 4px solid var(--teal);}
+.stat-label{color:var(--teal-dark);font-size:12px;font-weight:600;margin-bottom:8px; text-transform: uppercase; letter-spacing: 0.5px;}
+.stat-value{font-size:24px;font-weight:800;color:var(--text);}
+
+/* BADGES */
+.badge{display:inline-block;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:700; text-transform: uppercase; letter-spacing: 0.5px;}
+.badge-open{background:var(--teal-light);color:var(--teal-dark);}
+.badge-done{background:#e8f5e9;color:var(--success);}
+.badge-pending{background:#fff3e0;color:var(--warning);}
+.badge-danger{background:#ffebee;color:var(--danger);}
+
+/* TABLES */
+.table-wrap{overflow-x:auto; -webkit-overflow-scrolling: touch; border-radius:12px;}
+table{width:100%;border-collapse:collapse; min-width: 500px;}
+table th,table td{padding:14px 16px;text-align:left;border-bottom:1px solid var(--border);font-size:14px;}
+table th{color:var(--teal-dark);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:0.5px; background: var(--teal-light); white-space:nowrap;}
+table tr:last-child td{border-bottom:none;}
+table tr:hover td { background: var(--teal-light); }
+
+/* FORMS */
+.form-row{display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;}
+.form-row input,.form-row select,.form-row textarea{flex:1;min-width:150px;padding:12px 16px;background:var(--bg);border:2px solid transparent;border-radius:12px;color:var(--text); font-size: 14px; transition: 0.15s;}
+.form-row input:focus, .form-row select:focus, .form-row textarea:focus { outline: none; border-color: var(--teal); background: #fff; }
+.form-row textarea{min-height:80px;resize:vertical;}
+.form-col{display:flex;flex-direction:column;gap:12px;}
+.form-col label{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:-4px;}
+.form-col input,.form-col select,.form-col textarea{padding:14px 16px;background:var(--bg);border:2px solid transparent;border-radius:12px;color:var(--text); font-size: 14px; transition: 0.15s;}
+.form-col input:focus, .form-col select:focus, .form-col textarea:focus { outline: none; border-color: var(--teal); background: #fff; }
+
+/* LIST ITEMS */
+.list-item{display:flex;justify-content:space-between;align-items:center;padding:16px;background:var(--white);border:1px solid var(--border);border-radius:12px;margin-bottom:12px;gap:12px;flex-wrap:wrap; transition: 0.15s;}
+.list-item:hover { border-color: var(--teal); box-shadow: 0 4px 12px rgba(85,179,165,0.15); }
+
+/* STAGES */
+.stage-list{list-style:none;}
+.stage-list li{padding:14px 16px;background:var(--white);border:1px solid var(--border);border-radius:12px;margin-bottom:8px;display:flex;align-items:center;gap:12px; transition: 0.15s;}
+.stage-list li.done{border-color:var(--success); background: #fafffa;}
+.stage-list li.done span { text-decoration: line-through; color: var(--muted); }
+.checkbox{width:24px;height:24px;border:2px solid var(--border);border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;color:transparent;font-size:14px; font-weight: bold; transition: 0.15s;}
+.checkbox.checked{background:var(--success);border-color:var(--success);color:var(--white);}
+
+/* MAP */
+.map-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;}
+.map-district{background:var(--bg);padding:20px;border-radius:16px;min-height:160px; border: 2px solid transparent; transition: 0.15s;}
+.map-district.owned{border-color:var(--teal); background: var(--teal-light);}
+.map-district h4{margin-bottom:12px;font-size:16px;display:flex;justify-content:space-between;align-items:center; font-weight: 700; gap:8px; flex-wrap:wrap;}
+.building-slot{display:inline-flex;align-items:center;padding:8px 12px;background:var(--white);border-radius:8px;font-size:12px;margin:4px 4px 0 0;border:1px solid var(--border); box-shadow: 0 2px 4px rgba(0,0,0,0.02);}
+
+/* TABS */
+.tabs{display:flex;gap:8px;margin-bottom:24px;border-bottom:2px solid var(--border);overflow-x:auto; padding-bottom: 2px;}
+.tabs button{background:none;border:none;padding:12px 20px;color:var(--muted);font-size:14px;font-weight:600;border-bottom:4px solid transparent;white-space:nowrap; border-radius: 8px 8px 0 0; transition: 0.15s; cursor:pointer; touch-action: manipulation;}
+.tabs button:hover { color: var(--text); background: var(--bg); }
+.tabs button.active{color:var(--teal-dark);border-bottom-color:var(--teal);}
+
+/* NOTIFICATIONS */
+#notifArea{position:fixed;top:90px;right:24px;z-index:1000;display:flex;flex-direction:column;gap:12px;max-width:360px;}
+.notif{background:var(--white);padding:16px 20px;border-radius:16px;animation:slideIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);box-shadow:0 10px 30px rgba(0,0,0,0.15);font-size:14px;line-height:1.5; border-left: 6px solid var(--teal);}
+.notif.success{border-left-color:var(--success);}
+.notif.warning{border-left-color:var(--warning);}
+.notif.danger{border-left-color:var(--danger);}
+@keyframes slideIn{from{transform:translateX(120%);opacity:0}to{transform:translateX(0);opacity:1}}
+.notif .ntitle{font-weight:800;margin-bottom:6px;font-size:13px;text-transform:uppercase;letter-spacing:0.5px; font-family: 'Montserrat', sans-serif;}
+.notif .nclose{float:right;cursor:pointer;color:var(--muted);margin-left:12px; font-weight: bold; font-size:16px; padding:2px 6px;}
+.notif .nclose:hover{color:var(--danger);}
+
+/* SHOP & BANK */
+.shop-card{background:var(--white);border:1px solid var(--border);border-top: 4px solid var(--teal);padding:20px;border-radius:16px;display:flex;flex-direction:column;justify-content:space-between;min-height:180px; transition: 0.15s;}
+.shop-card:hover { box-shadow: 0 8px 24px rgba(85,179,165,0.18); transform: translateY(-2px); border-color: var(--teal); }
+.shop-card .price{font-size:22px;font-weight:800;color:var(--crimson);margin:12px 0; font-family: 'Montserrat', sans-serif;}
+.loan-item{background:var(--white);border:1px solid var(--border);padding:20px;border-radius:16px;margin-bottom:16px; border-left: 4px solid var(--teal);}
+.warn-banner{background:#ffebee;color:var(--danger);border-left:4px solid var(--danger);padding:16px 20px;border-radius:12px;margin-bottom:20px;font-size:14px; font-weight: 500;}
+.info-banner{background:var(--teal-light);color:var(--teal-deep);border-left:4px solid var(--teal);padding:16px 20px;border-radius:12px;margin-bottom:20px;font-size:14px; font-weight: 500;}
+.empty{text-align:center;padding:40px;color:var(--muted);font-size:15px; font-weight: 500;}
+
+/* ================= CORPORATIONS ================= */
+.corp-stats-overview { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px; }
+.corp-hero { background: linear-gradient(135deg, #ffffff 0%, #e8f4f2 100%); border: 2px solid var(--teal); border-radius: 22px; padding: 28px; margin-bottom: 24px; }
+.corp-hero-title { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 24px; color: var(--teal-dark); text-transform: uppercase; letter-spacing: -0.5px; margin-bottom: 8px; }
+.corp-hero-sub { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+.search-bar-wrap { position: relative; margin-bottom: 24px; max-width: 520px; }
+.search-bar-wrap input { width: 100%; padding: 14px 22px 14px 48px; background: var(--white); border: 2px solid var(--border); border-radius: 30px; font-size: 14px; transition: 0.15s; font-family: 'Inter', sans-serif; color: var(--text); }
+.search-bar-wrap input:focus { outline: none; border-color: var(--teal); box-shadow: 0 4px 16px rgba(85,179,165,0.18); }
+.search-bar-wrap::before { content: '🔍'; position: absolute; left: 18px; top: 50%; transform: translateY(-50%); font-size: 16px; pointer-events: none; }
+.corp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(390px, 1fr)); gap: 22px; }
+.corp-card-modern { background: var(--white); border-radius: 20px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 4px 20px rgba(0,0,0,0.04); transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1); display: flex; flex-direction: column; }
+.corp-card-modern:hover { box-shadow: 0 16px 40px rgba(85,179,165,0.28); transform: translateY(-6px); border-color: var(--teal); }
+.corp-header-modern { background: linear-gradient(135deg, var(--teal) 0%, var(--teal-dark) 60%, var(--teal-deep) 100%); padding: 22px; color: var(--white); display: flex; align-items: center; gap: 16px; position: relative; overflow: hidden; }
+.corp-header-modern::after { content: ''; position: absolute; top: -40px; right: -40px; width: 140px; height: 140px; background: rgba(255,255,255,0.08); border-radius: 50%; pointer-events: none; }
+.corp-avatar { width: 62px; height: 62px; border-radius: 18px; background: rgba(255,255,255,0.22); display: flex; align-items: center; justify-content: center; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 22px; letter-spacing: -1px; color: var(--white); flex-shrink: 0; border: 2px solid rgba(255,255,255,0.45); box-shadow: inset 0 -4px 12px rgba(0,0,0,0.15), 0 4px 12px rgba(0,0,0,0.15); position: relative; z-index: 1; }
+.corp-info-modern { flex: 1; min-width: 0; position: relative; z-index: 1; }
+.corp-info-modern h3 { color: var(--white); text-transform: none; font-size: 17px; font-weight: 800; margin: 0 0 6px; letter-spacing: -0.2px; line-height: 1.2; }
+.corp-id-badge { display: inline-block; padding: 3px 11px; background: rgba(255,255,255,0.22); border-radius: 20px; font-size: 11px; font-family: monospace; font-weight: 700; color: var(--white); letter-spacing: 0.5px; backdrop-filter: blur(4px); }
+.corp-balance-modern { text-align: right; background: rgba(255,255,255,0.18); padding: 10px 14px; border-radius: 14px; min-width: 120px; backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.15); position: relative; z-index: 1; }
+.corp-balance-modern .lbl { font-size: 9px; text-transform: uppercase; opacity: 0.85; letter-spacing: 0.8px; font-weight: 700; }
+.corp-balance-modern .val { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 15px; margin-top: 3px; white-space: nowrap; }
+.corp-body { padding: 18px 20px; flex: 1; display: flex; flex-direction: column; }
+.corp-mini-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+.corp-mini-stat { background: var(--teal-light); padding: 12px 8px; border-radius: 12px; text-align: center; border: 1px solid transparent; transition: 0.15s; }
+.corp-mini-stat:hover { border-color: var(--teal); background: var(--white); transform: translateY(-2px); }
+.corp-mini-stat .num { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 20px; color: var(--teal-dark); line-height: 1; }
+.corp-mini-stat .lbl { font-size: 9px; text-transform: uppercase; color: var(--teal-deep); font-weight: 700; letter-spacing: 0.4px; margin-top: 5px; }
+.corp-toggle { background: var(--teal-light); border: none; width: 100%; padding: 11px; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 13px; color: var(--teal-dark); display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.15s; font-family: 'Montserrat', sans-serif; touch-action: manipulation; }
+.corp-toggle:hover { background: var(--teal); color: var(--white); }
+.corp-members-list { margin-top: 14px; max-height: 360px; overflow-y: auto; padding-right: 4px; border-top: 1px dashed var(--border); padding-top: 12px; animation: fadeIn 0.3s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+.corp-members-list::-webkit-scrollbar { width: 6px; }
+.corp-members-list::-webkit-scrollbar-thumb { background: var(--teal); border-radius: 4px; }
+.corp-members-list::-webkit-scrollbar-track { background: var(--teal-light); border-radius: 4px; }
+.member-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; transition: 0.15s; margin-bottom: 3px; }
+.member-row:hover { background: var(--teal-light); }
+.member-avatar-sm { width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, var(--teal) 0%, var(--teal-dark) 100%); color: var(--white); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; font-family: 'Montserrat', sans-serif; flex-shrink: 0; box-shadow: 0 2px 8px rgba(85,179,165,0.35); letter-spacing: -0.3px; }
+.member-avatar-sm.finance { background: linear-gradient(135deg, #f57c00 0%, #e65100 100%); box-shadow: 0 2px 8px rgba(245,124,0,0.35); }
+.member-avatar-sm.other { background: linear-gradient(135deg, #d62d64 0%, #b52252 100%); box-shadow: 0 2px 8px rgba(214,45,100,0.35); }
+.member-info-sm { flex: 1; min-width: 0; }
+.member-info-sm .nm { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.member-info-sm .mt { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.role-chip { padding: 4px 10px; border-radius: 10px; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; flex-shrink: 0; font-family: 'Montserrat', sans-serif; white-space: nowrap; }
+.role-player { background: var(--teal-light); color: var(--teal-dark); }
+.role-finance { background: #fff3e0; color: var(--warning); }
+.role-other { background: #ffebee; color: var(--danger); }
+
+/* ================= INTERVIEWS ================= */
+.interview-card { background: var(--white); border-radius: 16px; padding: 20px; margin-bottom: 16px; border: 1px solid var(--border); border-left: 5px solid var(--teal); transition: 0.15s; }
+.interview-card:hover { box-shadow: 0 6px 20px rgba(0,0,0,0.08); }
+.interview-card.passed { border-left-color: var(--success); background: linear-gradient(90deg, #f3fbf3 0%, #ffffff 60%); }
+.interview-card.failed { border-left-color: var(--danger); background: linear-gradient(90deg, #fff6f6 0%, #ffffff 60%); }
+.interview-card.pending { border-left-color: var(--warning); background: linear-gradient(90deg, #fffbf0 0%, #ffffff 60%); }
+.interview-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.interview-title { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 16px; color: var(--text); margin-bottom: 8px; }
+.interview-meta { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.interview-meta.quote { font-style: italic; color: var(--teal-deep); padding: 8px 12px; background: var(--teal-light); border-radius: 8px; margin: 10px 0; border-left: 3px solid var(--teal); }
+.level-arrow { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; padding: 6px 14px; background: var(--teal-light); border-radius: 20px; font-size: 12px; color: var(--teal-dark); margin: 6px 0; text-transform: uppercase; letter-spacing: 0.3px; }
+.level-arrow .arrow { color: var(--crimson); font-weight: 900; font-size: 14px; }
+.request-interview-panel { background: linear-gradient(135deg, var(--teal-light) 0%, #ffffff 100%); padding: 24px; border-radius: 18px; margin-bottom: 24px; border: 2px dashed var(--teal); border-left: 5px solid var(--teal); }
+.request-interview-panel h3 { color: var(--teal-dark); margin-bottom: 14px; }
+
+/* ================= MOBILE BOTTOM NAV & DRAWER ================= */
+.mobile-bottom-nav {
+  display: none;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--white);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 20px rgba(0,0,0,0.08);
+  z-index: 200;
+  padding: 6px 4px;
+  padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+}
+.mobile-bottom-nav-inner {
+  display: flex;
+  justify-content: space-around;
+  align-items: stretch;
+  max-width: 640px;
+  margin: 0 auto;
+}
+.mobile-nav-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 4px;
+  cursor: pointer;
+  border-radius: 12px;
+  color: var(--muted);
+  transition: background-color 0.15s, color 0.15s, transform 0.1s;
+  min-height: 54px;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+.mobile-nav-item:active { background: var(--teal-light); transform: scale(0.94); }
+.mobile-nav-item.active { color: var(--teal-dark); }
+.mobile-nav-item.active .icon { transform: scale(1.1); }
+.mobile-nav-item .icon { font-size: 22px; line-height: 1; transition: transform 0.15s; }
+.mobile-nav-item .label { font-size: 10px; font-weight: 700; letter-spacing: 0.2px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* MOBILE DRAWER */
+.mobile-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  z-index: 300;
+  display: none;
+  animation: fadeIn 0.2s ease;
+}
+.mobile-drawer-backdrop.open { display: block; }
+.mobile-drawer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--white);
+  border-radius: 24px 24px 0 0;
+  z-index: 301;
+  transform: translateY(100%);
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 12px 16px;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 40px rgba(0,0,0,0.2);
+}
+.mobile-drawer.open { transform: translateY(0); }
+.drawer-handle {
+  width: 44px;
+  height: 5px;
+  background: var(--border);
+  border-radius: 3px;
+  margin: 0 auto 16px;
+}
+.drawer-title {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--teal-dark);
+  text-transform: uppercase;
+  margin-bottom: 14px;
+  letter-spacing: 0.5px;
+  padding-left: 4px;
+}
+.drawer-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.drawer-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 6px;
+  background: var(--bg);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.1s, color 0.15s;
+  text-align: center;
+  min-height: 82px;
+  justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+.drawer-item:active { transform: scale(0.94); }
+.drawer-item.active { background: var(--teal); color: var(--white); }
+.drawer-item .icon { font-size: 26px; line-height: 1; }
+.drawer-item .label { font-size: 11px; font-weight: 600; line-height: 1.2; }
+
+/* ================= RESPONSIVE ================= */
+@media (max-width: 1000px){
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr 1fr; }
+  .corp-stats-overview { grid-template-columns: 1fr 1fr; }
+  .corp-grid { grid-template-columns: 1fr; }
+  .map-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 767px) {
+  .mobile-bottom-nav { display: block; }
+  .header .nav-container { display: none; }
+  .user-details { display: none; }
+
+  .header {
+    padding: 10px 14px;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: nowrap;
+  }
+  .logo { font-size: 15px; }
+  .user-info {
+    margin-left: auto;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+    gap: 8px;
+  }
+  .header .timer { font-size: 12px; padding: 6px 12px; font-weight: 700; }
+  .header .btn-outline { padding: 7px 12px; font-size: 12px; border-width: 1.5px; }
+
+  .main {
+    padding: 16px 12px;
+    padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .card { padding: 16px 14px; border-radius: 16px; margin-bottom: 14px; }
+  h2 { font-size: 17px; margin-bottom: 14px; }
+  h3 { font-size: 12px; }
+  .stat { padding: 16px; border-radius: 12px; }
+  .stat-value { font-size: 19px; }
+  .stat-label { font-size: 11px; }
+  .grid { gap: 12px; }
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+
+  .list-item { padding: 12px; gap: 8px; }
+  .list-item > div:first-child { flex: 1 1 100%; min-width: 0; }
+  .list-item .btn { width: 100%; }
+
+  .form-row { flex-direction: column; gap: 10px; }
+  .form-row input, .form-row select, .form-row textarea { min-width: 100%; padding: 14px; font-size: 15px; }
+  .form-col input, .form-col select, .form-col textarea { padding: 14px; font-size: 15px; }
+
+  .btn { min-height: 44px; padding: 12px 20px; font-size: 14px; }
+  .btn-sm { min-height: 38px; padding: 8px 14px; font-size: 12px; }
+  .btn-lg { min-height: 52px; padding: 16px 24px; font-size: 15px; }
+
+  table { font-size: 13px; min-width: 480px; }
+  table th, table td { padding: 10px 10px; }
+
+  .tabs { gap: 4px; margin-bottom: 16px; }
+  .tabs button { padding: 10px 14px; font-size: 13px; }
+
+  .shop-card { min-height: auto; padding: 16px; }
+  .shop-card .price { font-size: 20px; }
+
+  .corp-hero { padding: 18px 14px; border-radius: 18px; }
+  .corp-hero-title { font-size: 17px; }
+  .corp-hero-sub { font-size: 12px; margin-bottom: 16px; }
+  .corp-stats-overview { gap: 10px; margin-bottom: 20px; }
+  .corp-card-modern { border-radius: 16px; }
+  .corp-header-modern { padding: 16px; gap: 12px; flex-wrap: wrap; }
+  .corp-avatar { width: 50px; height: 50px; font-size: 18px; border-radius: 14px; }
+  .corp-info-modern h3 { font-size: 15px; }
+  .corp-balance-modern { min-width: 0; padding: 8px 12px; }
+  .corp-balance-modern .val { font-size: 13px; }
+  .corp-mini-stat { padding: 10px 6px; }
+  .corp-mini-stat .num { font-size: 17px; }
+
+  .interview-card { padding: 16px; }
+  .request-interview-panel { padding: 16px; }
+
+  .map-district { padding: 16px; }
+
+  #notifArea {
+    top: auto;
+    bottom: calc(85px + env(safe-area-inset-bottom, 0px));
+    right: 10px;
+    left: 10px;
+    max-width: none;
+  }
+  .notif { padding: 12px 16px; font-size: 13px; }
+  .notif .ntitle { font-size: 12px; }
+
+  .login-card { padding: 32px 22px; border-radius: 20px; }
+  .login-card h1 { font-size: 24px; }
+  .login-card input { padding: 14px; font-size: 15px; }
+  .login-hint { padding: 12px; font-size: 11px; line-height: 1.8; }
+  .login-hint code { padding: 1px 5px; font-size: 10px; }
+
+  .drawer-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+@media (max-width: 380px) {
+  .corp-header-modern { flex-direction: column; align-items: flex-start; }
+  .corp-balance-modern { align-self: stretch; text-align: left; }
+  .drawer-grid { grid-template-columns: repeat(2, 1fr); }
+  .mobile-nav-item .label { font-size: 9px; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="notifArea"></div>
+<script>
+/* ============ DATABASE ============ */
+const STORAGE_KEY = 'bpt_platform_v5';
+const DB = {
+  users:{}, corporations:{}, services:{}, projects:{}, tenders:{},
+  transactions:[], achievements:{}, mediaRequests:{}, jobs:{},
+  districts:{}, buildings:{}, notifications:[], shop:{buildings:{},products:{}},
+  loans:{}, cycleMeta:{}, interviews:{},
+  cycles:{current:0,running:false,endsAt:null,total:10,durationSec:600},
+  settings:{projectTypes:['Строительство','Социальный','Культурный','Политический'],
+    professions:['Разработчик','Дизайнер','Маркетолог','Аналитик','Менеджер','Инженер','Строитель','Промоутер','Журналист','Психолог','Юрист','Бухгалтер','HR','Логист','Тестировщик','Архитектор','Биолог','Химик','Физик','Экономист'],
+    districtLimit:10000, loanRatePct:10},
+  seq:{tx:1,proj:1,tend:1,media:1,job:1,ach:1,bld:1,loan:1,interv:1}
+};
+let state = {user:null, page:'dashboard', timer:null, shopTab:'buildings', bankTab:'transfers', coordTab:'cycles', careerTab:'jobs'};
+
+/* ============ NAV ICONS & SHORT LABELS ============ */
+const NAV_ICONS = {
+  dashboard:'🏠', profile:'👤', corporations:'🏢', coordination:'🎯',
+  users:'👥', services:'🏛️', projects:'📋', tenders:'🏆', career:'🎓',
+  media:'📰', map:'🗺️', shop:'🛒', bank:'🏦', achievements:'🎖️',
+  settings:'⚙️', investor:'💰', corp_account:'💼', transfers:'💸',
+  applications:'📨', service_projects:'📋', grants:'💵', inspections:'✅',
+  interviews:'🎤', jobs_admin:'📚', promotions:'📈', invest:'💼',
+  portfolio:'📊', moderation:'🛡️', media_cards:'🎫', smm_requests:'📥',
+  my_buildings:'🏗️'
+};
+const NAV_SHORT = {
+  dashboard:'Главная', profile:'Профиль', corporations:'Корп.',
+  coordination:'Циклы', users:'Люди', services:'Службы',
+  projects:'Проекты', tenders:'Тендеры', career:'Карьера',
+  media:'Медиа', map:'Карта', shop:'Магазин', bank:'Банк',
+  achievements:'Достиж.', settings:'Настройки', investor:'Инвест.',
+  corp_account:'Счёт', transfers:'Переводы', applications:'Заявки',
+  service_projects:'Проекты', grants:'Гранты', inspections:'Проверки',
+  interviews:'Собесед.', jobs_admin:'Задания', promotions:'Повыш.',
+  invest:'Инвест.', portfolio:'Портфель', moderation:'Модерация',
+  media_cards:'Карточки', smm_requests:'Заявки', my_buildings:'Здания'
+};
+const NAV_PRIORITIES = {
+  superadmin: ['dashboard','corporations','users','coordination'],
+  player: ['dashboard','career','shop','projects'],
+  finance: ['dashboard','corp_account','corporations','bank'],
+  service: ['dashboard','service_projects','grants','map'],
+  inspector: ['dashboard','inspections','map'],
+  career_head: ['dashboard','interviews'],
+  career_admin: ['dashboard','jobs_admin','promotions','transfers'],
+  investor: ['dashboard','invest','portfolio','corporations'],
+  media_admin: ['dashboard','moderation','media_cards'],
+  smm: ['dashboard','smm_requests']
+};
+
+function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(DB)); }
+function load(){
+  const d = localStorage.getItem(STORAGE_KEY);
+  if (d){ try{ 
+    Object.assign(DB, JSON.parse(d)); 
+    if (!DB.interviews) DB.interviews = {};
+    if (!DB.seq) DB.seq = {};
+    if (!DB.seq.interv) DB.seq.interv = 1;
+    return; 
+  }catch(e){} }
+  seed();
+}
+
+/* ============ SEED ============ */
+function seed(){
+  for (let i=1;i<=42;i++) DB.corporations['c'+i] = {id:'c'+i, name:'Корпорация №'+i, balance:500000, members:[], districtId:null};
+
+  for (let i=1;i<=6;i++) DB.districts['d'+i] = {id:'d'+i, name:'Район '+i, map: i<=3?1:2, ownerCorpId:null, buildings:[]};
+
+  ['Администрация','Деп. Градстрой','Карьерный центр','Медиамаркет','Инвест-фонд','Инспекция','Движ Города']
+    .forEach((n,i)=> DB.services['s'+(i+1)] = {id:'s'+(i+1), name:n, balance:1000000});
+
+  const blds = [
+    {name:'Бизнес-центр', price:150000, type:'Строительство', size:'large', desc:'Крупный объект, даёт капитализацию'},
+    {name:'Кафе', price:80000, type:'Социальный', size:'small', desc:'Малый объект, соц. влияние'},
+    {name:'Склад', price:60000, type:'Строительство', size:'medium', desc:'Складские площади'},
+    {name:'Офис', price:100000, type:'Строительство', size:'medium', desc:'Рабочее пространство'},
+    {name:'Парк', price:40000, type:'Культурный', size:'large', desc:'Зелёная зона, культурный проект'},
+    {name:'Магазин', price:70000, type:'Социальный', size:'small', desc:'Розничная точка'},
+    {name:'Школа', price:120000, type:'Социальный', size:'large', desc:'Образовательный объект'},
+    {name:'Стадион', price:200000, type:'Культурный', size:'large', desc:'Спортивный объект'}
+  ];
+  blds.forEach((b,i)=>{ DB.shop.buildings['sb'+(i+1)] = {id:'sb'+(i+1), ...b}; });
+
+  const prods = [
+    {name:'Стройматериалы', price:15000, desc:'Необходимы для стройки'},
+    {name:'Мебель', price:8000, desc:'Для обустройства офиса'},
+    {name:'Оборудование', price:25000, desc:'Техника для производства'},
+    {name:'Рекламный баннер', price:5000, desc:'Медиа-продвижение'},
+    {name:'Лицензия', price:30000, desc:'Разрешение на деятельность'},
+    {name:'Транспорт', price:45000, desc:'Логистика'},
+    {name:'ПО', price:20000, desc:'Программное обеспечение'},
+    {name:'Расходники', price:3000, desc:'Быстрорасходные материалы'}
+  ];
+  prods.forEach((p,i)=>{ DB.shop.products['sp'+(i+1)] = {id:'sp'+(i+1), ...p}; });
+
+  const profList = DB.settings.professions;
+  const levels = ['junior','middle','senior'];
+  const firstNames = ['Александр','Мария','Дмитрий','Елена','Иван','Ольга','Сергей','Анна','Максим','Татьяна','Андрей','Наталья','Михаил','Ирина','Алексей','Светлана','Николай','Юлия','Павел','Екатерина'];
+  const lastNames = ['Иванов','Петров','Сидоров','Кузнецов','Смирнов','Волков','Морозов','Новиков','Фёдоров','Егоров','Орлов','Зайцев','Козлов','Соколов','Попов','Лебедев','Крылов','Титов','Гусев','Белов'];
+
+  const c1DemoPlayers = [
+    {id:'PLAYER1', name:'Иван Игроков', profession:'Разработчик', level:'junior'},
+    {id:'PLAYER2', name:'Мария Петрова', profession:'Дизайнер', level:'junior'}
+  ];
+
+  for (let i=1;i<=42;i++){
+    const corpId = 'c'+i;
+    for (let j=0;j<15;j++){
+      let user;
+      if (i===1 && j < c1DemoPlayers.length){
+        user = c1DemoPlayers[j];
+      } else {
+        user = {
+          id: 'C'+i+'-P'+String(j+1).padStart(2,'0'),
+          name: firstNames[(i*3+j) % firstNames.length] + ' ' + lastNames[(i*7+j*2) % lastNames.length],
+          profession: profList[(i*7+j) % profList.length],
+          level: levels[(i*2+j) % 3]
+        };
+      }
+      DB.users[user.id] = {
+        id:user.id, password:user.id, name:user.name, role:'player',
+        corpId, serviceId:null, balance:50000,
+        profession:user.profession, level:user.level,
+        achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[]
+      };
+      DB.corporations[corpId].members.push(user.id);
+    }
+  }
+
+  const demoSystem = [
+    {id:'ADMIN',name:'Супер Администратор',role:'superadmin', balance:1000000},
+    {id:'SERVICE1',name:'Игротехник Деп.Градстрой',role:'service',serviceId:'s2', balance:1000000},
+    {id:'SERVICE2',name:'Игротехник Карьерного',role:'service',serviceId:'s3', balance:1000000},
+    {id:'INSPECTOR1',name:'Инспектор-1',role:'inspector', balance:1000000},
+    {id:'FINANCE1',name:'Фин. директор C1',role:'finance',corpId:'c1', balance:1000000},
+    {id:'CAREER1',name:'Рук. Карьерного центра',role:'career_head', balance:1000000},
+    {id:'CAREER2',name:'Админ Карьерного',role:'career_admin', balance:1000000},
+    {id:'INVESTOR1',name:'Инвестор Иванов',role:'investor',balance:5000000},
+    {id:'MEDIA1',name:'Админ Медиа',role:'media_admin', balance:1000000},
+    {id:'SMM1',name:'SMM-менеджер',role:'smm', balance:1000000}
+  ];
+  demoSystem.forEach(u => {
+    DB.users[u.id] = {id:u.id,password:u.id,name:u.name,role:u.role,
+      corpId:u.corpId||null,serviceId:u.serviceId||null,balance:u.balance||0,
+      profession:null,level:null,achievements:[],
+      inventory:{buildings:[],products:[]},activeLoans:[]};
+    if (u.corpId) DB.corporations[u.corpId].members.push(u.id);
+  });
+
+  DB.settings.professions.forEach((p,pi)=>{
+    ['junior','middle','senior'].forEach(level=>{
+      for (let i=1;i<=10;i++){
+        const id = 'job_'+pi+'_'+level+'_'+i;
+        DB.jobs[id] = {id, profession:p, level, title:p+' — задача '+level+' №'+i,
+          description:'Выполните задание уровня '+level+' по профессии «'+p+'»',
+          reward: level==='junior'?5000:level==='middle'?15000:30000,
+          status:'available', takenBy:null};
+      }
+    });
+  });
+
+  DB.projects['p1'] = {id:'p1', name:'Бизнес-центр «Аврора»', type:'Строительство',
+    ownerId:'PLAYER1', corpId:'c1', grant:300000, status:'active',
+    stages:[{name:'Приход в администрацию',done:false},{name:'Выбор проекта',done:false},
+      {name:'Запрос гранта',done:false},{name:'Согласование в Деп. Градстрой',done:false},
+      {name:'Покупка ресурсов',done:false},{name:'Постановка на карту',done:false},
+      {name:'Открытие объекта',done:false},{name:'Медийное освещение',done:false},
+      {name:'Завершение сбора документов',done:false},{name:'Капитализация проекта',done:false}]};
+
+  DB.achievements['a1'] = {id:'a1',type:'corp',ownerId:'c1',title:'Реализовано 3+ тендера',progress:1,target:3,reward:100000};
+  DB.achievements['a2'] = {id:'a2',type:'user',ownerId:'PLAYER1',title:'Первая публикация',progress:0,target:1,reward:10000};
+
+  DB.interviews = {};
+  DB.seq.interv = 1;
+
+  DB.notifications.push({id:Date.now(),title:'AEVO',text:'Платформа БПТ запущена. 42 корпорации × 15 игроков. Собеседования доступны в разделе «Карьера».','type':'success',ts:Date.now()});
+  save();
+}
+
+/* ============ HELPERS ============ */
+function money(n){ return (n||0).toLocaleString('ru-RU')+' ₽'; }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(title, text, type='info'){
+  const el = document.createElement('div');
+  el.className = 'notif '+type;
+  el.innerHTML = '<span class="nclose" onclick="this.parentElement.remove()">✕</span><div class="ntitle">'+esc(title)+'</div>'+esc(text);
+  document.getElementById('notifArea').appendChild(el);
+  setTimeout(()=>el.remove(), 6000);
+}
+function addNotification(title, text, type='info'){
+  DB.notifications.unshift({id:Date.now()+Math.random(),title,text,type,ts:Date.now()});
+  DB.notifications = DB.notifications.slice(0,50);
+  save(); toast(title, text, type);
+}
+function addTx(from, to, amount, type, desc){
+  DB.transactions.unshift({id:'tx'+DB.seq.tx++, from, to, amount, type, desc, ts:Date.now()});
+  save();
+}
+function transfer(fromUser, toUser, amount, type, desc){
+  if (fromUser && fromUser !== 'SYS'){
+    if (fromUser.startsWith('c')){ if (DB.corporations[fromUser].balance < amount) return false; DB.corporations[fromUser].balance -= amount; }
+    else if (DB.users[fromUser]){ if (DB.users[fromUser].balance < amount) return false; DB.users[fromUser].balance -= amount; }
+  }
+  if (toUser){
+    if (toUser.startsWith('c')) DB.corporations[toUser].balance += amount;
+    else if (DB.users[toUser]) DB.users[toUser].balance += amount;
+    else if (DB.services[toUser]) DB.services[toUser].balance += amount;
+  }
+  addTx(fromUser||'SYS', toUser, amount, type, desc);
+  return true;
+}
+
+/* ============ AUTH ============ */
+function renderLogin(){
+  document.getElementById('root').innerHTML = `
+    <div class="login-wrap"><div class="login-card">
+      <h1>Финал <span>БПТ</span></h1>
+      <p>Платформа Большого предпринимательского турнира. Войдите по уникальному ID, выданному организаторами.</p>
+      <form onsubmit="event.preventDefault();doLogin()">
+        <input id="loginId" placeholder="Ваш уникальный ID" autofocus autocomplete="off" autocapitalize="characters">
+        <input id="loginPwd" type="password" placeholder="Пароль (совпадает с ID)">
+        <button class="btn btn-primary" style="width:100%" type="submit">Войти в систему</button>
+      </form>
+      <div class="login-hint">
+        <b>Тестовые доступы</b> (пароль = ID):<br>
+        <code>ADMIN</code> · <code>PLAYER1</code> · <code>PLAYER2</code> · <code>FINANCE1</code><br>
+        <code>SERVICE1</code> · <code>SERVICE2</code> · <code>INSPECTOR1</code><br>
+        <code>CAREER1</code> · <code>CAREER2</code> · <code>INVESTOR1</code><br>
+        <code>MEDIA1</code> · <code>SMM1</code><br>
+        <b style="color:var(--teal-dark);">Игроки корпораций:</b> <code>C1-P03</code>, <code>C5-P07</code> и т.п.
+      </div>
+    </div></div>`;
+}
+function doLogin(){
+  const id = document.getElementById('loginId').value.trim().toUpperCase();
+  const pwd = document.getElementById('loginPwd').value.trim();
+  const u = DB.users[id];
+  if (!u || u.password !== pwd){ toast('Ошибка','Неверный ID или пароль','danger'); return; }
+  state.user = u; state.page = 'dashboard';
+  localStorage.setItem('bpt_current', id);
+  startCycleWatch(); renderApp();
+}
+function logout(){
+  state.user = null; state.page = 'dashboard';
+  localStorage.removeItem('bpt_current');
+  if (state.timer) clearInterval(state.timer);
+  renderLogin();
+}
+
+/* ============ APP SHELL ============ */
+function getNav(){
+  const r = state.user.role; 
+  const n = [
+    {id:'dashboard',label:'🏠 Главная'},
+    {id:'profile',label:'👤 Личный кабинет'}
+  ];
+  
+  if (r==='superadmin'){
+    n.push(
+      {id:'corporations',label:'🏢 Корпорации'},
+      {id:'coordination',label:'🎯 Координация'},
+      {id:'users',label:'👥 Пользователи'},
+      {id:'services',label:'🏛 Службы'},{id:'projects',label:'📋 Проекты'},
+      {id:'tenders',label:'🏆 Тендеры'},{id:'career',label:'🎓 Карьера'},
+      {id:'media',label:'📰 Медиа'},{id:'map',label:'🗺 Карта'},
+      {id:'shop',label:'🛒 Магазин'},{id:'bank',label:'🏦 Банк'},
+      {id:'achievements',label:'🎖 Достижения'},
+      {id:'investor',label:'💰 Инвесторы'},
+      {id:'settings',label:'⚙ Настройки'}
+    );
+  } else if (r==='player'){
+    n.push(
+      {id:'shop',label:'🛒 Магазин'},
+      {id:'bank',label:'🏦 Банк'},{id:'my_buildings',label:'🏗 Мои здания'},
+      {id:'projects',label:'📋 Мои проекты'},
+      {id:'career',label:'🎓 Карьера'},{id:'media',label:'📰 Медиа'},
+      {id:'achievements',label:'🎖 Достижения'},{id:'map',label:'🗺 Карта'},
+      {id:'corporations',label:'🏢 Моя корпорация'}
+    );
+  } else if (r==='finance'){
+    n.push(
+      {id:'corp_account',label:'🏢 Корп. счёт'},
+      {id:'shop',label:'🛒 Магазин'},{id:'bank',label:'🏦 Банк'},
+      {id:'my_buildings',label:'🏗 Здания корп.'},
+      {id:'transfers',label:'💸 Переводы'},
+      {id:'corporations',label:'🏢 Корпорации'}
+    );
+  } else if (r==='service'){
+    n.push({id:'service_projects',label:'📋 Проекты'},{id:'grants',label:'💵 Гранты'},
+      {id:'bank',label:'🏦 Банк'},
+      {id:'map',label:'🗺 Карта'});
+  } else if (r==='inspector'){
+    n.push({id:'inspections',label:'✅ Проверки'},{id:'map',label:'🗺 Карта'});
+  } else if (r==='career_head'){
+    n.push({id:'interviews',label:'🎤 Собеседования'});
+  } else if (r==='career_admin'){
+    n.push({id:'jobs_admin',label:'📚 Задания'},{id:'promotions',label:'📈 Повышения'},
+      {id:'transfers',label:'💸 Переводы'});
+  } else if (r==='investor'){
+    n.push({id:'invest',label:'💼 Проинвестировать'},{id:'bank',label:'🏦 Банк'},
+      {id:'portfolio',label:'📊 Портфель'},{id:'corporations',label:'🏢 Корпорации'});
+  } else if (r==='media_admin'){
+    n.push({id:'moderation',label:'🛡 Модерация'},{id:'media_cards',label:'🎫 Карточки'});
+  } else if (r==='smm'){
+    n.push({id:'smm_requests',label:'📥 Активные заявки'});
+  }
+  return n;
+}
+function renderApp(){
+  if (!state.user) return renderLogin();
+  const u = state.user;
+  const nav = getNav();
+  const roleNames = {superadmin:'Супер-админ',service:'Игротехник',inspector:'Инспектор',
+    player:'Игрок',finance:'Фин. директор',career_head:'Рук. карьеры',career_admin:'Админ карьеры',
+    investor:'Инвестор',media_admin:'Админ медиа',smm:'SMM'};
+  const cycle = DB.cycles;
+  const cycleDisplay = cycle.running
+    ? `<div class="timer running" id="cycleTimer">⏱ Цикл ${cycle.current}</div>`
+    : `<div class="timer" id="cycleTimer">⏸ Цикл ${cycle.current||'—'}</div>`;
+
+  document.getElementById('root').innerHTML = `
+    <div class="app">
+      <header class="header">
+        <div class="logo-container">
+          <div class="logo">Финал БПТ</div>
+        </div>
+        <div class="nav-container">
+          <nav class="nav-links">
+            ${nav.map(x=>`<a class="${state.page===x.id?'active':''}" onclick="go('${x.id}')">${x.label}</a>`).join('')}
+          </nav>
+        </div>
+        <div class="user-info">
+          ${cycleDisplay}
+          <div class="user-details">
+            <div class="user-name">${esc(u.name)}</div>
+            <span class="role-badge">${roleNames[u.role]||u.role}</span>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="logout()">Выйти</button>
+        </div>
+      </header>
+      <main class="main" id="mainContent"></main>
+      ${renderMobileNav(nav, u)}
+    </div>`;
+  renderPage();
+  updateTimerDisplay();
+  scrollNavToActive();
+}
+
+function renderMobileNav(nav, u){
+  const priorityIds = NAV_PRIORITIES[u.role] || ['dashboard','profile'];
+  let primary = priorityIds.map(id => nav.find(x => x.id === id)).filter(Boolean);
+  if (primary.length === 0) primary = nav.slice(0, 4);
+
+  const hasMore = nav.length > primary.length;
+
+  return `
+    <nav class="mobile-bottom-nav">
+      <div class="mobile-bottom-nav-inner">
+        ${primary.map(x => `
+          <div class="mobile-nav-item ${state.page === x.id ? 'active' : ''}" onclick="go('${x.id}')">
+            <span class="icon">${NAV_ICONS[x.id] || '📄'}</span>
+            <span class="label">${NAV_SHORT[x.id] || x.label}</span>
+          </div>
+        `).join('')}
+        ${hasMore ? `
+          <div class="mobile-nav-item" onclick="openDrawer()">
+            <span class="icon">☰</span>
+            <span class="label">Ещё</span>
+          </div>
+        ` : ''}
+      </div>
+    </nav>
+    <div class="mobile-drawer-backdrop" id="drawerBackdrop" onclick="closeDrawer()"></div>
+    <div class="mobile-drawer" id="mobileDrawer">
+      <div class="drawer-handle"></div>
+      <div class="drawer-title">Все разделы</div>
+      <div class="drawer-grid">
+        ${nav.map(x => `
+          <div class="drawer-item ${state.page === x.id ? 'active' : ''}" onclick="go('${x.id}')">
+            <span class="icon">${NAV_ICONS[x.id] || '📄'}</span>
+            <span class="label">${NAV_SHORT[x.id] || x.label}</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function openDrawer(){
+  const bd = document.getElementById('drawerBackdrop');
+  const dr = document.getElementById('mobileDrawer');
+  if (bd) bd.classList.add('open');
+  if (dr) dr.classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+function closeDrawer(){
+  const bd = document.getElementById('drawerBackdrop');
+  const dr = document.getElementById('mobileDrawer');
+  if (bd) bd.classList.remove('open');
+  if (dr) dr.classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+function go(p){
+  state.page = p;
+  document.body.style.overflow = '';
+  renderApp();
+}
+
+function scrollNavToActive(){
+  const container = document.querySelector('.nav-container');
+  if (!container) return;
+  const active = container.querySelector('.nav-links a.active');
+  if (!active) return;
+  const cr = container.getBoundingClientRect();
+  const ar = active.getBoundingClientRect();
+  if (ar.left >= cr.left && ar.right <= cr.right) return;
+  const targetScroll = active.offsetLeft - (container.clientWidth - active.offsetWidth) / 2;
+  try { container.scrollTo({ left: Math.max(0, targetScroll), behavior: 'smooth' }); }
+  catch(e){ container.scrollLeft = Math.max(0, targetScroll); }
+}
+
+/* ============ PAGE ROUTER ============ */
+function renderPage(){
+  const map = {
+    dashboard: pageDashboard, coordination: pageCoordination, users: pageUsers, services: pageServices,
+    projects: pageProjects, tenders: pageTenders, career: pageCareer, media: pageMedia,
+    map: pageMap, achievements: pageAchievements, settings: pageSettings,
+    profile: pageProfile, corp_account: pageCorpAccount, transfers: pageTransfers,
+    applications: pageApplications, service_projects: pageServiceProjects,
+    grants: pageGrants, inspections: pageInspections, interviews: pageInterviews,
+    jobs_admin: pageJobsAdmin, promotions: pagePromotions,
+    invest: pageInvest, portfolio: pagePortfolio, moderation: pageModeration,
+    media_cards: pageMediaCards, smm_requests: pageSMM, investor: pageInvestorList,
+    shop: pageShop, bank: pageBank, my_buildings: pageMyBuildings,
+    corporations: pageCorporations
+  };
+  const el = document.getElementById('mainContent');
+  el.innerHTML = (map[state.page]||pageDashboard)();
+  updateTimerDisplay();
+}
+
+/* ============ DASHBOARD ============ */
+function pageDashboard(){
+  const u = state.user;
+  const corp = u.corpId ? DB.corporations[u.corpId] : null;
+  const myTx = DB.transactions.filter(t=>t.from===u.id||t.to===u.id).slice(0,5);
+  const notifs = DB.notifications.slice(0,5);
+  const activeLoans = (u.activeLoans||[]).length;
+  return `
+    <h2 style="margin-bottom:20px">Добро пожаловать, ${esc(u.name.split(' ')[0])}!</h2>
+    <div class="grid grid-4">
+      <div class="stat"><div class="stat-label">Личный счёт</div><div class="stat-value">${money(u.balance)}</div></div>
+      ${corp?`<div class="stat"><div class="stat-label">Счёт корпорации</div><div class="stat-value">${money(corp.balance)}</div></div>
+      <div class="stat"><div class="stat-label">Корпорация</div><div class="stat-value" style="font-size:16px">${esc(corp.name)}</div></div>`:
+        `<div class="stat"><div class="stat-label">Корпорация</div><div class="stat-value" style="font-size:16px">Не привязан</div></div>
+        <div class="stat"><div class="stat-label">—</div><div class="stat-value" style="font-size:16px">—</div></div>`}
+      <div class="stat"><div class="stat-label">Текущий цикл</div><div class="stat-value">${DB.cycles.current||'—'} / ${DB.cycles.total}</div></div>
+    </div>
+    ${activeLoans?`<div class="warn-banner">⚠ У вас ${activeLoans} активных кредит(а/ов). Проверьте раздел «Банк».</div>`:''}
+    <div class="grid grid-2" style="margin-top:24px">
+      <div class="card">
+        <h2>📢 AEVO-уведомления</h2>
+        ${notifs.length?notifs.map(n=>`<div class="list-item" style="flex-direction:column; align-items:flex-start;"><div><b style="font-size:12px;text-transform:uppercase;color:var(--crimson); letter-spacing:0.5px;">${esc(n.title)}</b><div style="font-size:14px;margin-top:6px">${esc(n.text)}</div></div></div>`).join(''):'<div class="empty">Уведомлений нет</div>'}
+      </div>
+      <div class="card">
+        <h2>💳 Последние транзакции</h2>
+        ${myTx.length?myTx.map(t=>`<div class="list-item" style="padding:12px;"><div><div style="font-size:14px;font-weight:600;">${esc(t.desc)}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${t.from} → ${t.to}</div></div><b style="color:${t.to===u.id?'var(--success)':'var(--danger)'}">${t.to===u.id?'+':'-'}${money(t.amount)}</b></div>`).join(''):'<div class="empty">Транзакций нет</div>'}
+      </div>
+    </div>`;
+}
+
+/* ============ КОРПОРАЦИИ ============ */
+function pageCorporations(){
+  const u = state.user;
+  const canSeeAll = ['superadmin','finance','investor'].includes(u.role);
+  const corps = canSeeAll ? Object.values(DB.corporations) : Object.values(DB.corporations).filter(c=>c.id===u.corpId);
+  const totalPlayers = Object.values(DB.users).filter(x=>x.role==='player').length;
+  const totalBalance = Object.values(DB.corporations).reduce((s,c) => s + (c.balance||0), 0);
+  const avgBalance = Math.round(totalBalance / Object.keys(DB.corporations).length);
+
+  return `
+    <div class="corp-hero">
+      <div class="corp-hero-title">🏢 Корпорации ${canSeeAll?'— обзор всех':'(ваша)'}</div>
+      <div class="corp-hero-sub">Каждая корпорация состоит из 15 игроков. Нажмите «Показать состав», чтобы увидеть полный список с ID, профессиями и ролями.</div>
+
+      <div class="corp-stats-overview">
+        <div class="stat" style="background: white;">
+          <div class="stat-label">Всего корпораций</div>
+          <div class="stat-value">${Object.keys(DB.corporations).length}</div>
+        </div>
+        <div class="stat" style="background: white;">
+          <div class="stat-label">Всего игроков</div>
+          <div class="stat-value">${totalPlayers}</div>
+        </div>
+        <div class="stat" style="background: white;">
+          <div class="stat-label">Общий капитал</div>
+          <div class="stat-value" style="font-size:18px; color:var(--crimson);">${money(totalBalance)}</div>
+        </div>
+        <div class="stat" style="background: white;">
+          <div class="stat-label">Средний баланс</div>
+          <div class="stat-value" style="font-size:18px; color:var(--teal-dark);">${money(avgBalance)}</div>
+        </div>
+      </div>
+
+      ${canSeeAll ? `
+        <div class="search-bar-wrap">
+          <input id="corpSearch" placeholder="Поиск по ID или названию корпорации..." oninput="filterCorps()">
+        </div>
+      ` : ''}
+
+      <div class="corp-grid" id="corpGrid">
+        ${corps.map(c => renderCorpCard(c)).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderCorpCard(c){
+  const members = c.members.map(mid => DB.users[mid]).filter(Boolean);
+  const players = members.filter(m => m.role === 'player');
+  const finances = members.filter(m => m.role === 'finance');
+  const corpNum = c.id.replace('c','');
+  const initials = corpNum.padStart(2, '0');
+  const cardId = 'corp-' + c.id;
+
+  return `
+    <div class="corp-card-modern" data-search="${esc((c.id + ' ' + c.name).toLowerCase())}">
+      <div class="corp-header-modern">
+        <div class="corp-avatar">${initials}</div>
+        <div class="corp-info-modern">
+          <h3>${esc(c.name)}</h3>
+          <span class="corp-id-badge">ID: ${esc(c.id)}</span>
+        </div>
+        <div class="corp-balance-modern">
+          <div class="lbl">Баланс</div>
+          <div class="val">${money(c.balance)}</div>
+        </div>
+      </div>
+      <div class="corp-body">
+        <div class="corp-mini-stats">
+          <div class="corp-mini-stat">
+            <div class="num">${players.length}</div>
+            <div class="lbl">Игроков</div>
+          </div>
+          <div class="corp-mini-stat">
+            <div class="num">${finances.length}</div>
+            <div class="lbl">Финансов</div>
+          </div>
+          <div class="corp-mini-stat">
+            <div class="num">${members.length}</div>
+            <div class="lbl">Всего</div>
+          </div>
+        </div>
+
+        <button class="corp-toggle" onclick="toggleCorpMembers('${cardId}')">
+          <span id="${cardId}-label">Показать состав (${members.length})</span>
+        </button>
+
+        <div class="corp-members-list" id="${cardId}" style="display: none;">
+          ${members.length ? members.map(m => renderCorpMember(m)).join('') : '<div class="empty" style="padding: 12px;">Нет участников</div>'}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderCorpMember(m){
+  const initials = (m.name || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  const roleClass = m.role === 'finance' ? 'role-finance' : m.role === 'player' ? 'role-player' : 'role-other';
+  const avatarClass = m.role === 'finance' ? 'finance' : m.role === 'player' ? '' : 'other';
+  const metaParts = [m.id];
+  if (m.profession) metaParts.push(m.profession);
+  if (m.level) metaParts.push(m.level);
+
+  return `
+    <div class="member-row">
+      <div class="member-avatar-sm ${avatarClass}">${esc(initials)}</div>
+      <div class="member-info-sm">
+        <div class="nm">${esc(m.name)}</div>
+        <div class="mt">${metaParts.map(esc).join(' · ')}</div>
+      </div>
+      <span class="role-chip ${roleClass}">${esc(m.role)}</span>
+    </div>
+  `;
+}
+
+function toggleCorpMembers(id){
+  const el = document.getElementById(id);
+  const label = document.getElementById(id + '-label');
+  if (!el) return;
+  const isHidden = el.style.display === 'none';
+  el.style.display = isHidden ? 'block' : 'none';
+  if (label) {
+    const count = el.querySelectorAll('.member-row').length;
+    label.textContent = isHidden ? 'Скрыть состав' : `Показать состав (${count})`;
+  }
+}
+
+function filterCorps(){
+  const q = (document.getElementById('corpSearch')?.value||'').toLowerCase().trim();
+  document.querySelectorAll('.corp-card-modern').forEach(el=>{
+    const match = !q || (el.dataset.search||'').includes(q);
+    el.style.display = match ? '' : 'none';
+  });
+}
+
+/* ============ ПРОФИЛЬ ============ */
+function pageProfile(){
+  const u = state.user;
+  const tx = DB.transactions.filter(t=>t.from===u.id||t.to===u.id).slice(0,20);
+  const corp = u.corpId ? DB.corporations[u.corpId] : null;
+  const roleNames = {superadmin:'Супер-админ',service:'Игротехник',inspector:'Инспектор',
+    player:'Игрок',finance:'Фин. директор',career_head:'Рук. карьеры',career_admin:'Админ карьеры',
+    investor:'Инвестор',media_admin:'Админ медиа',smm:'SMM'};
+  return `
+    <div class="card">
+      <h2>👤 Личный кабинет</h2>
+      <div class="grid grid-2">
+        <div class="stat">
+          <div class="stat-label">ID пользователя</div>
+          <div class="stat-value">${esc(u.id)}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Имя</div>
+          <div class="stat-value" style="font-size: 20px;">${esc(u.name)}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Роль</div>
+          <div class="stat-value" style="font-size: 18px;">${esc(roleNames[u.role]||u.role)}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Личный баланс</div>
+          <div class="stat-value" style="color: var(--crimson);">${money(u.balance)}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Корпорация</div>
+          <div class="stat-value" style="font-size: 18px;">${corp ? esc(corp.name) : 'Не привязан'}</div>
+        </div>
+        ${u.profession?`<div class="stat">
+          <div class="stat-label">Профессия</div>
+          <div class="stat-value" style="font-size: 18px;">${esc(u.profession)} · ${esc(u.level||'—')}</div>
+        </div>`:''}
+      </div>
+      <div style="display:flex; gap:12px; margin-top:24px; flex-wrap:wrap;">
+        <button class="btn btn-outline" onclick="logout()">🚪 Выйти из системы</button>
+      </div>
+      <h3 style="margin-top:32px">📜 История транзакций</h3>
+      <div class="table-wrap">
+      <table><thead><tr><th>Дата</th><th>Описание</th><th>Сумма</th></tr></thead><tbody>
+        ${tx.map(t=>`<tr><td>${new Date(t.ts).toLocaleString('ru-RU')}</td><td>${esc(t.desc)}</td>
+          <td style="font-weight:700;color:${t.to===u.id?'var(--success)':'var(--danger)'}">${t.to===u.id?'+':'-'}${money(t.amount)}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">Транзакций нет</td></tr>'}
+      </tbody></table>
+      </div>
+    </div>`;
+}
+
+/* ============ КООРДИНАЦИЯ ============ */
+function pageCoordination(){
+  const tab = state.coordTab || 'cycles';
+  return `
+    <div class="card">
+      <h2>🎯 Координация</h2>
+      <div class="tabs">
+        <button class="${tab==='cycles'?'active':''}" onclick="state.coordTab='cycles';renderApp()">⏱ Управление циклами</button>
+        <button class="${tab==='reset'?'active':''}" onclick="state.coordTab='reset';renderApp()">🔄 Сброс игры</button>
+      </div>
+      ${tab==='cycles' ? renderCyclesContent() : renderResetContent()}
+    </div>`;
+}
+
+function renderCyclesContent(){
+  const c = DB.cycles;
+  return `
+    <div class="grid grid-3" style="margin-bottom:24px;">
+      <div class="stat"><div class="stat-label">Текущий цикл</div><div class="stat-value">${c.current||'—'}</div></div>
+      <div class="stat"><div class="stat-label">Всего циклов</div><div class="stat-value">${c.total}</div></div>
+      <div class="stat"><div class="stat-label">Статус</div><div class="stat-value" style="font-size:18px">${c.running?'🟢 Идёт':'⏸ Остановлен'}</div></div>
+    </div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:24px;">
+      ${!c.running && c.current < c.total ? `<button class="btn btn-primary btn-lg" onclick="startCycle()">▶ Запустить цикл ${c.current+1}</button>` : ''}
+      ${c.running ? `<button class="btn btn-danger btn-lg" onclick="endCycle()">⏹ Завершить цикл ${c.current}</button>` : ''}
+      ${c.current >= c.total && !c.running ? `<div class="info-banner">Все ${c.total} циклов завершены. Можно сбросить игру.</div>` : ''}
+    </div>
+    <h3>📋 Тендеры текущего цикла</h3>
+    <div class="table-wrap">
+    <table><thead><tr><th>Название</th><th>Сумма</th><th>Статус</th></tr></thead><tbody>
+      ${Object.values(DB.tenders).filter(t=>t.cycle===c.current).map(t=>`
+        <tr><td>${esc(t.title)}</td><td>${money(t.amount)}</td>
+        <td><span class="badge badge-${t.status==='open'?'open':'done'}">${t.status}</span></td></tr>`).join('') || '<tr><td colspan="3" class="empty">Нет тендеров в этом цикле</td></tr>'}
+    </tbody></table>
+    </div>`;
+}
+
+function renderResetContent(){
+  return `
+    <div class="warn-banner">
+      ⚠️ <b>Внимание!</b> Сброс полностью удалит все данные: пользователей, корпорации, проекты, транзакции, кредиты, здания, достижения, собеседования и вернёт игру в стартовое состояние (42 корпорации × 15 игроков).<br><br>
+      Это действие <b>необратимо</b>.
+    </div>
+    <div class="grid grid-2">
+      <div>
+        <h3>Текущее состояние</h3>
+        <div class="list-item"><span>Пользователей</span><b>${Object.keys(DB.users).length}</b></div>
+        <div class="list-item"><span>Корпораций</span><b>${Object.keys(DB.corporations).length}</b></div>
+        <div class="list-item"><span>Проектов</span><b>${Object.keys(DB.projects).length}</b></div>
+        <div class="list-item"><span>Транзакций</span><b>${DB.transactions.length}</b></div>
+        <div class="list-item"><span>Кредитов</span><b>${Object.keys(DB.loans).length}</b></div>
+        <div class="list-item"><span>Собеседований</span><b>${Object.keys(DB.interviews||{}).length}</b></div>
+        <div class="list-item"><span>Циклов пройдено</span><b>${DB.cycles.current} / ${DB.cycles.total}</b></div>
+      </div>
+      <div>
+        <h3>Действия</h3>
+        <button class="btn btn-danger btn-lg" style="width:100%;margin-bottom:12px" onclick="resetGame()">🔄 Сбросить игру</button>
+        <button class="btn btn-outline btn-lg" style="width:100%;margin-bottom:12px" onclick="exportGame()">📥 Экспорт данных (JSON)</button>
+        <button class="btn btn-outline btn-lg" style="width:100%" onclick="document.getElementById('importFile').click()">📤 Импорт данных</button>
+        <input type="file" id="importFile" accept=".json" style="display:none" onchange="importGame(event)">
+      </div>
+    </div>`;
+}
+
+function startCycle(){
+  const c = DB.cycles;
+  c.current++;
+  c.running = true;
+  c.endsAt = Date.now() + c.durationSec*1000;
+  for (let i=1;i<=10;i++){
+    const id = 't'+DB.seq.tend++;
+    DB.tenders[id] = {id, title:'Тендер '+i+' (Цикл '+c.current+')', amount:100000*i, cycle:c.current, status:'open', winnerCorpId:null};
+  }
+  Object.values(DB.loans).forEach(l=>{
+    if (l.status==='approved' && c.current >= l.dueCycle && !l.overdueFlag){
+      l.overdueFlag = true;
+      addNotification('Просрочка кредита','Кредит '+l.id+' (заёмщик '+l.userId+') просрочен. Сумма к возврату: '+money(l.amount*(1+DB.settings.loanRatePct/100))+'.','danger');
+    }
+  });
+  save();
+  addNotification('Цикл '+c.current+' запущен','У вас '+Math.floor(c.durationSec/60)+' минут на действия. Тендеры открыты.','success');
+  startCycleWatch(); renderApp();
+}
+function endCycle(){
+  DB.cycles.running = false; DB.cycles.endsAt = null;
+  save(); addNotification('Цикл завершён','Ведущий объявил конец цикла.','warning');
+  renderApp();
+}
+function startCycleWatch(){
+  if (state.timer) clearInterval(state.timer);
+  state.timer = setInterval(()=>{
+    if (!DB.cycles.running){ updateTimerDisplay(); return; }
+    if (Date.now() >= DB.cycles.endsAt){
+      DB.cycles.running = false; DB.cycles.endsAt = null;
+      addNotification('Время цикла истекло','Ожидайте подтверждения завершения от супер-администратора.','warning');
+      save(); renderApp(); return;
+    }
+    updateTimerDisplay();
+  }, 1000);
+}
+function updateTimerDisplay(){
+  const el = document.getElementById('cycleTimer');
+  if (!el) return;
+  const c = DB.cycles;
+  if (!c.running){ el.className='timer'; el.textContent='⏸ Цикл '+(c.current||'—'); return; }
+  const left = Math.max(0, Math.floor((c.endsAt-Date.now())/1000));
+  const m = Math.floor(left/60), s = left%60;
+  el.className = 'timer running' + (left<60?' warning':'');
+  el.textContent = `⏱ Цикл ${c.current} · ${m}:${String(s).padStart(2,'0')}`;
+}
+function resetGame(){
+  if (!confirm('Вы уверены? Все данные будут удалены и заменены на стартовые (42 корпорации × 15 игроков).')) return;
+  if (!confirm('Точно? Это действие необратимо.')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  location.reload();
+}
+function exportGame(){
+  const data = JSON.stringify(DB, null, 2);
+  const blob = new Blob([data], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'bpt_backup_'+new Date().toISOString().slice(0,19)+'.json';
+  a.click();
+}
+function importGame(ev){
+  const file = ev.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!confirm('Импорт перезапишет текущие данные. Продолжить?')) return;
+      Object.assign(DB, data);
+      if (!DB.interviews) DB.interviews = {};
+      if (!DB.seq) DB.seq = {};
+      if (!DB.seq.interv) DB.seq.interv = 1;
+      save();
+      toast('Готово','Данные импортированы. Обновление...','success');
+      setTimeout(()=>location.reload(), 1000);
+    } catch(err){ toast('Ошибка','Неверный JSON','danger'); }
+  };
+  reader.readAsText(file);
+}
+
+/* ============ USERS ============ */
+function pageUsers(){
+  return `
+    <div class="card">
+      <h2>👥 Пользователи (${Object.keys(DB.users).length})</h2>
+      <div class="form-row">
+        <input id="newUserId" placeholder="ID (например BP-0101)">
+        <input id="newUserName" placeholder="ФИО">
+        <select id="newUserRole">
+          <option value="player">Игрок</option><option value="finance">Фин. директор</option>
+          <option value="service">Игротехник</option><option value="inspector">Инспектор</option>
+          <option value="career_head">Рук. карьеры</option><option value="career_admin">Админ карьеры</option>
+          <option value="investor">Инвестор</option><option value="media_admin">Админ медиа</option>
+          <option value="smm">SMM</option><option value="superadmin">Супер-админ</option>
+        </select>
+        <select id="newUserCorp"><option value="">— Корпорация —</option>${Object.values(DB.corporations).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+        <button class="btn btn-primary" onclick="addUser()">+ Добавить</button>
+      </div>
+      <div class="search-bar-wrap" style="margin-bottom:16px; max-width:100%;">
+        <input id="userSearch" placeholder="🔍 Поиск по ID, имени, роли..." oninput="filterUsers()">
+      </div>
+      <div class="table-wrap" style="max-height:600px;">
+      <table><thead><tr><th>ID</th><th>Имя</th><th>Роль</th><th>Корп.</th><th>Баланс</th><th></th></tr></thead><tbody id="userRows">
+        ${Object.values(DB.users).map(u=>`<tr data-search="${esc((u.id+' '+u.name+' '+u.role+' '+(u.corpId||'')).toLowerCase())}">
+          <td>${esc(u.id)}</td><td>${esc(u.name)}</td><td><span class="badge badge-open">${u.role}</span></td>
+          <td>${u.corpId?esc(DB.corporations[u.corpId]?.name||'—'):'—'}</td>
+          <td>${money(u.balance)}</td>
+          <td>${u.id!=='ADMIN'?`<button class="btn btn-danger btn-sm" onclick="delUser('${u.id}')">✕</button>`:''}</td>
+        </tr>`).join('')}
+      </tbody></table>
+      </div>
+    </div>`;
+}
+function filterUsers(){
+  const q = (document.getElementById('userSearch')?.value||'').toLowerCase().trim();
+  document.querySelectorAll('#userRows tr').forEach(tr=>{
+    const m = !q || (tr.dataset.search||'').includes(q);
+    tr.style.display = m ? '' : 'none';
+  });
+}
+function addUser(){
+  const id = document.getElementById('newUserId').value.trim().toUpperCase();
+  const name = document.getElementById('newUserName').value.trim();
+  const role = document.getElementById('newUserRole').value;
+  const corpId = document.getElementById('newUserCorp').value||null;
+  if (!id||!name){ toast('Ошибка','Заполните ID и имя','danger'); return; }
+  if (DB.users[id]){ toast('Ошибка','Такой ID существует','danger'); return; }
+  DB.users[id] = {id,password:id,name,role,corpId,serviceId:null,balance:0,profession:null,level:null,achievements:[],inventory:{buildings:[],products:[]},activeLoans:[]};
+  if (corpId) DB.corporations[corpId].members.push(id);
+  save(); toast('Готово','Пользователь создан','success'); renderApp();
+}
+function delUser(id){
+  if (!confirm('Удалить пользователя?')) return;
+  const u = DB.users[id];
+  if (u.corpId) DB.corporations[u.corpId].members = DB.corporations[u.corpId].members.filter(m=>m!==id);
+  delete DB.users[id]; save(); renderApp();
+}
+
+/* ============ SERVICES ============ */
+function pageServices(){
+  return `
+    <div class="card">
+      <h2>🏛 Городские службы</h2>
+      <div class="form-row">
+        <input id="newServiceName" placeholder="Название службы">
+        <button class="btn btn-primary" onclick="addService()">+ Добавить</button>
+      </div>
+      <div class="table-wrap">
+      <table><thead><tr><th>Название</th><th>Счёт</th><th></th></tr></thead><tbody>
+        ${Object.values(DB.services).map(s=>`<tr><td>${esc(s.name)}</td><td>${money(s.balance)}</td>
+          <td><button class="btn btn-danger btn-sm" onclick="delService('${s.id}')">✕</button></td></tr>`).join('')}
+      </tbody></table>
+      </div>
+    </div>`;
+}
+function addService(){
+  const n = document.getElementById('newServiceName').value.trim();
+  if (!n) return;
+  const id = 's'+(Object.keys(DB.services).length+1);
+  DB.services[id] = {id, name:n, balance:1000000}; save(); renderApp();
+}
+function delService(id){ if (confirm('Удалить?')){ delete DB.services[id]; save(); renderApp(); } }
+
+/* ============ SHOP ============ */
+function pageShop(){
+  const u = state.user;
+  const tab = state.shopTab;
+  const isFinance = u.role==='finance';
+  const balanceSource = isFinance ? ('Счёт корпорации: '+money(DB.corporations[u.corpId].balance)) : ('Личный счёт: '+money(u.balance));
+  return `
+    <div class="card">
+      <h2>🛒 Магазин</h2>
+      <div class="info-banner">💰 ${balanceSource}</div>
+      <div class="tabs">
+        <button class="${tab==='buildings'?'active':''}" onclick="state.shopTab='buildings';renderApp()">🏗 Здания</button>
+        <button class="${tab==='products'?'active':''}" onclick="state.shopTab='products';renderApp()">📦 Товары</button>
+      </div>
+      ${tab==='buildings'?renderShopBuildings():renderShopProducts()}
+    </div>
+    ${(u.inventory?.buildings?.length||u.inventory?.products?.length)?`
+    <div class="card">
+      <h2>📦 Мои покупки</h2>
+      ${(u.inventory.buildings||[]).length?`<h3>Здания</h3>
+        ${u.inventory.buildings.map(b=>`<div class="list-item">
+          <div><b>${esc(b.name)}</b> <span class="badge badge-${b.placedDistrictId?'done':'pending'}">${b.placedDistrictId?'Размещено в '+(DB.districts[b.placedDistrictId]?.name||'?'):'В инвентаре'}</span></div>
+        </div>`).join('')}`:''}
+      ${(u.inventory.products||[]).length?`<h3 style="margin-top:20px">Товары</h3>
+        ${u.inventory.products.map(p=>`<div class="list-item"><div>${esc(p.name)}</div><span class="badge badge-open">×1</span></div>`).join('')}`:''}
+    </div>`:''}`;
+}
+function renderShopBuildings(){
+  return `<div class="grid grid-3">
+    ${Object.values(DB.shop.buildings).map(b=>`
+      <div class="shop-card">
+        <div>
+          <b style="font-size:16px;">${esc(b.name)}</b>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px;font-weight:600;text-transform:uppercase;">${esc(b.type)} · ${esc(b.size)}</div>
+          <div style="font-size:13px;margin-top:8px">${esc(b.desc)}</div>
+        </div>
+        <div>
+          <div class="price">${money(b.price)}</div>
+          <button class="btn btn-primary btn-sm" style="width:100%" onclick="buyBuilding('${b.id}')">Купить</button>
+        </div>
+      </div>`).join('')}
+  </div>`;
+}
+function renderShopProducts(){
+  return `<div class="grid grid-3">
+    ${Object.values(DB.shop.products).map(p=>`
+      <div class="shop-card">
+        <div>
+          <b style="font-size:16px;">${esc(p.name)}</b>
+          <div style="font-size:13px;margin-top:8px">${esc(p.desc)}</div>
+        </div>
+        <div>
+          <div class="price">${money(p.price)}</div>
+          <button class="btn btn-primary btn-sm" style="width:100%" onclick="buyProduct('${p.id}')">Купить</button>
+        </div>
+      </div>`).join('')}
+  </div>`;
+}
+function buyBuilding(bid){
+  const u = state.user;
+  const b = DB.shop.buildings[bid];
+  const isFinance = u.role==='finance';
+  const from = isFinance ? u.corpId : u.id;
+  if (!transfer(from, 'SYS', b.price, 'shop_buy', 'Покупка здания: '+b.name)) return toast('Ошибка','Недостаточно средств','danger');
+  const inst = {id:'bld'+DB.seq.bld++, typeId:bid, name:b.name, type:b.type, price:b.price, placedDistrictId:null, ownerId:u.id};
+  u.inventory = u.inventory || {buildings:[],products:[]};
+  u.inventory.buildings.push(inst);
+  save();
+  addNotification('Покупка','Вы купили «'+b.name+'» за '+money(b.price)+'. Разместите его на карте в разделе «Карта».','success');
+  renderApp();
+}
+function buyProduct(pid){
+  const u = state.user;
+  const p = DB.shop.products[pid];
+  const isFinance = u.role==='finance';
+  const from = isFinance ? u.corpId : u.id;
+  if (!transfer(from, 'SYS', p.price, 'shop_buy', 'Покупка товара: '+p.name)) return toast('Ошибка','Недостаточно средств','danger');
+  u.inventory = u.inventory || {buildings:[],products:[]};
+  u.inventory.products.push({id:'sp'+Date.now(), typeId:pid, name:p.name, price:p.price});
+  save();
+  addNotification('Покупка','Вы купили «'+p.name+'» за '+money(p.price)+'.','success');
+  renderApp();
+}
+
+/* ============ MY BUILDINGS ============ */
+function pageMyBuildings(){
+  const u = state.user;
+  const isFinance = u.role==='finance';
+  let buildings = [];
+  if (isFinance){
+    buildings = DB.corporations[u.corpId].members.flatMap(mid=> (DB.users[mid]?.inventory?.buildings||[]).map(b=>({...b, ownerId:mid})));
+  } else {
+    buildings = u.inventory?.buildings||[];
+  }
+  return `
+    <div class="card">
+      <h2>🏗 ${isFinance?'Здания корпорации':'Мои здания'}</h2>
+      ${buildings.length?buildings.map(b=>`
+        <div class="list-item">
+          <div>
+            <b>${esc(b.name)}</b>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px">
+              ${esc(b.type)} · ${money(b.price)} ${isFinance?'· владелец: '+esc(b.ownerId):''}
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            ${b.placedDistrictId
+              ? `<span class="badge badge-done">Размещено: ${esc(DB.districts[b.placedDistrictId]?.name||'?')}</span>
+                 <button class="btn btn-outline btn-sm" onclick="removeBuilding('${b.id}')">Убрать</button>`
+              : `<button class="btn btn-primary btn-sm" onclick="placeBuilding('${b.id}')">📍 Разместить на карте</button>`}
+          </div>
+        </div>`).join(''):'<div class="empty">Зданий нет. Купите в разделе «Магазин».</div>'}
+    </div>
+    <div class="info-banner">
+      💡 Разместить здание можно на <b>свободном районе</b> или на районе, принадлежащем вашей корпорации.
+    </div>`;
+}
+function removeBuilding(bid){
+  const u = state.user;
+  const inv = u.inventory?.buildings||[];
+  const b = inv.find(x=>x.id===bid);
+  if (!b) return;
+  if (b.placedDistrictId){
+    const d = DB.districts[b.placedDistrictId];
+    if (d) d.buildings = d.buildings.filter(x=>x!==bid);
+  }
+  b.placedDistrictId = null;
+  save(); toast('Готово','Здание убрано с карты','success'); renderApp();
+}
+
+/* ============ MAP ============ */
+function pageMap(){
+  const u = state.user;
+  const canBuy = ['finance','superadmin'].includes(u.role);
+  return `<div class="card"><h2>🗺 Интерактивная карта города</h2>
+    <div class="info-banner">
+      🏗 Игроки размещают свои здания здесь. Финансовый директор / супер-админ могут выкупать районы для корпораций (лимит ${money(DB.settings.districtLimit)}).
+    </div>
+    <div class="map-grid">
+      ${Object.values(DB.districts).map(d=>{
+        const owner = d.ownerCorpId?DB.corporations[d.ownerCorpId]:null;
+        return `<div class="map-district ${owner?'owned':''}">
+          <h4>${esc(d.name)} <span class="badge badge-${owner?'done':'open'}">${d.map===1?'Карта 1':'Карта 2'}</span></h4>
+          <div style="font-size:13px;color:var(--muted);margin-bottom:12px; font-weight:500;">
+            ${owner?'Владелец: <b>'+esc(owner.name)+'</b>':'Свободен'}
+          </div>
+          <div style="margin-bottom:12px">
+            ${d.buildings.map(bid=>{
+              const placed = findBuildingById(bid);
+              return placed?`<span class="building-slot">🏢 ${esc(placed.name)}</span>`:'';
+            }).join('') || '<span style="font-size:12px;color:var(--muted)">Пусто</span>'}
+          </div>
+          ${canBuy&&!owner?`<button class="btn btn-primary btn-sm" onclick="buyDistrict('${d.id}')">Выкупить (${money(DB.settings.districtLimit)})</button>`:''}
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+function findBuildingById(bid){
+  for (const uid in DB.users){
+    const b = (DB.users[uid].inventory?.buildings||[]).find(x=>x.id===bid);
+    if (b) return b;
+  }
+  return null;
+}
+function buyDistrict(did){
+  const d = DB.districts[did];
+  const corpId = state.user.corpId;
+  if (!corpId) return toast('Ошибка','Вы не привязаны к корпорации','danger');
+  if (!transfer(corpId, 'SYS', DB.settings.districtLimit, 'buy_district', 'Выкуп '+d.name)) return toast('Ошибка','Недостаточно средств','danger');
+  d.ownerCorpId = corpId; save();
+  addNotification('Район выкуплен','Корпорация '+DB.corporations[corpId].name+' купила '+d.name+'.','success');
+  renderApp();
+}
+function placeBuilding(bid){
+  const u = state.user;
+  const inv = u.inventory?.buildings||[];
+  const b = inv.find(x=>x.id===bid);
+  if (!b) return;
+  const available = Object.values(DB.districts).filter(d => !d.ownerCorpId || d.ownerCorpId === u.corpId);
+  if (!available.length) return toast('Ошибка','Нет доступных районов','danger');
+  const options = available.map((d,i)=>`${i+1}. ${d.name} (${d.ownerCorpId?'корп.':'свободен'})`).join('\n');
+  const input = prompt('Выберите район (номер):\n'+options);
+  if (!input) return;
+  const idx = parseInt(input)-1;
+  if (isNaN(idx) || idx<0 || idx>=available.length) return toast('Ошибка','Неверный номер','danger');
+  const district = available[idx];
+  district.buildings.push(bid);
+  b.placedDistrictId = district.id;
+  save();
+  addNotification('Здание размещено','«'+b.name+'» размещено в '+district.name+'.','success');
+  renderApp();
+}
+
+/* ============ BANK ============ */
+function pageBank(){
+  const u = state.user;
+  const isAdmin = ['superadmin', 'service', 'investor'].includes(u.role);
+  const tab = state.bankTab||'transfers';
+  return `
+    <div class="card">
+      <h2>🏦 Банк</h2>
+      <div class="tabs">
+        <button class="${tab==='transfers'?'active':''}" onclick="state.bankTab='transfers';renderApp()">💸 Переводы</button>
+        <button class="${tab==='loans'?'active':''}" onclick="state.bankTab='loans';renderApp()">📉 Кредиты</button>
+        <button class="${tab==='myloans'?'active':''}" onclick="state.bankTab='myloans';renderApp()">📋 Мои кредиты</button>
+        ${isAdmin ? `<button class="${tab==='admin_loans'?'active':''}" onclick="state.bankTab='admin_loans';renderApp()">🛡 Кредиты (админ)</button>` : ''}
+      </div>
+      ${tab==='transfers'?renderBankTransfers():''}
+      ${tab==='loans'?renderBankLoans():''}
+      ${tab==='myloans'?renderMyLoans():''}
+      ${tab==='admin_loans' && isAdmin ? renderBankAdminLoans() : ''}
+    </div>`;
+}
+function renderBankTransfers(){
+  const u = state.user;
+  const from = u.role==='finance' ? u.corpId : u.id;
+  const fromBalance = u.role==='finance' ? DB.corporations[u.corpId].balance : u.balance;
+  const users = Object.values(DB.users).filter(x=>x.id!==u.id);
+  const corps = Object.values(DB.corporations);
+  const services = Object.values(DB.services);
+  return `
+    <div class="info-banner">💰 Доступно: <b>${money(fromBalance)}</b> ${u.role==='finance'?'(счёт корпорации)':'(личный счёт)'}</div>
+    <div class="form-col" style="max-width:600px;">
+      <label>Кому перевести</label>
+      <select id="bankTxTo">
+        <optgroup label="👤 Игроки">${users.filter(x=>x.role==='player'||x.role==='finance').map(x=>`<option value="${x.id}">${esc(x.name)} (${x.id})</option>`).join('')}</optgroup>
+        <optgroup label="🏢 Корпорации">${corps.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>
+        <optgroup label="🏛 Службы">${services.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</optgroup>
+      </select>
+      <label>Сумма ₽</label>
+      <input id="bankTxAmount" type="number" placeholder="Например 5000">
+      <label>Назначение</label>
+      <input id="bankTxDesc" placeholder="Опишите назначение">
+      <button class="btn btn-primary" onclick="bankTransfer()">Отправить перевод</button>
+    </div>
+    <h3 style="margin-top:32px">📜 История</h3>
+    <div class="table-wrap">
+    <table><thead><tr><th>Дата</th><th>От</th><th>Кому</th><th>Сумма</th><th>Описание</th></tr></thead><tbody>
+      ${DB.transactions.filter(t=>t.from===from||t.to===from).slice(0,15).map(t=>`
+        <tr><td>${new Date(t.ts).toLocaleString('ru-RU')}</td><td>${esc(t.from)}</td><td>${esc(t.to)}</td>
+        <td style="font-weight:700; color:${t.to===from?'var(--success)':t.from===from?'var(--danger)':'var(--text)'}">${t.from===from?'-':t.to===from?'+':''}${money(t.amount)}</td>
+        <td>${esc(t.desc)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Нет транзакций</td></tr>'}
+    </tbody></table>
+    </div>`;
+}
+function bankTransfer(){
+  const u = state.user;
+  const to = document.getElementById('bankTxTo').value;
+  const amount = parseInt(document.getElementById('bankTxAmount').value);
+  const desc = document.getElementById('bankTxDesc').value||'Перевод';
+  if (!amount||amount<=0) return toast('Ошибка','Введите корректную сумму','danger');
+  const from = u.role==='finance' ? u.corpId : u.id;
+  if (!transfer(from, to, amount, 'transfer', desc)) return toast('Ошибка','Недостаточно средств','danger');
+  toast('Готово','Перевод на '+amount+' ₽ выполнен','success');
+  renderApp();
+}
+function renderBankLoans(){
+  const u = state.user;
+  return `
+    <div class="info-banner">📉 Кредит выдаётся после <b>одобрения администратора</b>. Ставка: ${DB.settings.loanRatePct}% от суммы. Срок — в циклах.</div>
+    <div class="form-col" style="max-width:500px;">
+      <label>Сумма кредита ₽</label>
+      <input id="loanAmount" type="number" placeholder="Например 200000">
+      <label>Срок (в циклах, от 1 до 10)</label>
+      <input id="loanTerm" type="number" min="1" max="10" value="3">
+      <label>Цель кредита</label>
+      <textarea id="loanPurpose" placeholder="Опишите цель кредита"></textarea>
+      <button class="btn btn-primary" onclick="requestLoan()">Отправить заявку на кредит</button>
+    </div>
+    ${(u.role==='player'||u.role==='finance')?`<h3 style="margin-top:32px">Мои заявки</h3>
+      ${Object.values(DB.loans).filter(l=>l.userId===u.id).map(l=>renderLoanCard(l)).join('')||'<div class="empty">Заявок нет</div>'}`:''}`;
+}
+function renderLoanCard(l){
+  const total = Math.round(l.amount*(1+DB.settings.loanRatePct/100));
+  const statuses = {pending:'⏳ На рассмотрении', approved:'✅ Одобрен', rejected:'❌ Отклонён', paid:'💸 Возвращён'};
+  const bClass = {pending:'pending', approved:'done', rejected:'danger', paid:'open'};
+  return `<div class="loan-item">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+      <div>
+        <b style="font-size:18px; font-family:'Montserrat';">${money(l.amount)}</b> · срок ${l.term} цикл(ов) · ставка ${DB.settings.loanRatePct}%
+        <div style="font-size:13px;color:var(--muted);margin-top:4px">${esc(l.purpose)}</div>
+        <div style="font-size:13px;margin-top:4px">К возврату: <b>${money(total)}</b> · срок до цикла ${l.dueCycle||'—'}</div>
+        ${l.overdueFlag?'<div style="font-size:13px;color:var(--danger);margin-top:4px;font-weight:700;">⚠ ПРОСРОЧЕН</div>':''}
+      </div>
+      <span class="badge badge-${bClass[l.status]}">${statuses[l.status]}</span>
+    </div>
+  </div>`;
+}
+function requestLoan(){
+  const u = state.user;
+  const amount = parseInt(document.getElementById('loanAmount').value);
+  const term = parseInt(document.getElementById('loanTerm').value);
+  const purpose = document.getElementById('loanPurpose').value.trim();
+  if (!amount||amount<=0) return toast('Ошибка','Введите сумму','danger');
+  if (!term||term<1||term>10) return toast('Ошибка','Срок 1–10 циклов','danger');
+  if (!purpose) return toast('Ошибка','Укажите цель','danger');
+  const id = 'l'+DB.seq.loan++;
+  DB.loans[id] = {id, userId:u.id, amount, term, dueCycle:null, purpose, status:'pending', createdAt:Date.now(), approvedBy:null, overdueFlag:false};
+  save();
+  addNotification('Заявка на кредит','Заявка '+id+' отправлена на рассмотрение администратору.','success');
+  renderApp();
+}
+function renderMyLoans(){
+  const u = state.user;
+  const loans = Object.values(DB.loans).filter(l=>l.userId===u.id);
+  return loans.length?loans.map(l=>renderLoanCard(l)).join(''):'<div class="empty">Кредитов нет</div>';
+}
+
+function renderBankAdminLoans(){
+  const pending = Object.values(DB.loans).filter(l=>l.status==='pending');
+  const approved = Object.values(DB.loans).filter(l=>l.status==='approved');
+  return `
+    <h3>💳 Заявки на кредит (${pending.length})</h3>
+    ${pending.length?pending.map(l=>`
+      <div class="loan-item">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px">
+          <div>
+            <b>${esc(l.userId)}</b> · запрошено <b>${money(l.amount)}</b> · срок ${l.term} цикл(ов)
+            <div style="font-size:13px;color:var(--muted);margin-top:4px">Цель: ${esc(l.purpose)}</div>
+            <div style="font-size:13px;margin-top:4px">К возврату: <b>${money(Math.round(l.amount*(1+DB.settings.loanRatePct/100)))}</b></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-direction:column">
+            <button class="btn btn-success btn-sm" onclick="approveLoan('${l.id}')">✓ Одобрить</button>
+            <button class="btn btn-danger btn-sm" onclick="rejectLoan('${l.id}')">✕ Отклонить</button>
+          </div>
+        </div>
+      </div>`).join(''):'<div class="empty">Нет заявок</div>'}
+    
+    <h3 style="margin-top:32px;">📋 Активные кредиты (${approved.length})</h3>
+    ${approved.length?approved.map(l=>`
+      <div class="loan-item">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px; align-items:center;">
+          <div>
+            <b>${esc(l.userId)}</b> · ${money(l.amount)} · до цикла ${l.dueCycle}
+            ${l.overdueFlag?'<span class="badge badge-danger" style="margin-left:8px;">ПРОСРОЧЕН</span>':''}
+          </div>
+          <button class="btn btn-success btn-sm" onclick="repayLoan('${l.id}')">💸 Принять возврат</button>
+        </div>
+      </div>`).join(''):'<div class="empty">Активных кредитов нет</div>'}`;
+}
+
+function approveLoan(lid){
+  const l = DB.loans[lid];
+  if (l.status!=='pending') return;
+  l.status = 'approved';
+  l.dueCycle = (DB.cycles.current||0) + l.term;
+  l.approvedBy = state.user.id;
+  transfer('SYS', l.userId, l.amount, 'loan_issued', 'Кредит '+lid);
+  save();
+  addNotification('Кредит одобрен','Кредит '+lid+' на '+money(l.amount)+' выдан '+l.userId+'. Срок: до цикла '+l.dueCycle+'.','success');
+  renderApp();
+}
+function rejectLoan(lid){
+  DB.loans[lid].status = 'rejected'; save();
+  addNotification('Кредит отклонён','Заявка '+lid+' отклонена администратором.','warning');
+  renderApp();
+}
+function repayLoan(lid){
+  const l = DB.loans[lid];
+  const total = Math.round(l.amount*(1+DB.settings.loanRatePct/100));
+  if (!transfer(l.userId, 'SYS', total, 'loan_repay', 'Возврат кредита '+lid)){
+    return toast('Ошибка','У заёмщика недостаточно средств для возврата','danger');
+  }
+  l.status = 'paid'; l.overdueFlag = false; save();
+  addNotification('Кредит возвращён','Кредит '+lid+' успешно возвращён.','success');
+  renderApp();
+}
+
+/* ============ PROJECTS ============ */
+function pageProjects(){
+  const u = state.user;
+  const list = u.role==='superadmin' ? Object.values(DB.projects) :
+    Object.values(DB.projects).filter(p=>p.ownerId===u.id || p.corpId===u.corpId);
+  const canCreate = ['player','finance','superadmin'].includes(u.role);
+  return `
+    <div class="card">
+      <h2>📋 Проекты</h2>
+      ${canCreate?`<div class="form-row">
+        <input id="projName" placeholder="Название проекта">
+        <select id="projType">${DB.settings.projectTypes.map(t=>`<option>${esc(t)}</option>`).join('')}</select>
+        <input id="projGrant" type="number" placeholder="Грант (₽)">
+        <button class="btn btn-primary" onclick="createProject()">+ Создать</button>
+      </div>`:''}
+      ${list.length?list.map(p=>renderProjectCard(p,u)).join(''):'<div class="empty">Проектов нет</div>'}
+    </div>`;
+}
+function renderProjectCard(p,u){
+  const canMark = p.ownerId===u.id || u.role==='superadmin';
+  const stagesDone = p.stages.filter(s=>s.done).length;
+  return `
+    <div style="background:var(--bg);padding:20px;border-radius:16px;margin-bottom:16px;border:1px solid var(--border); border-left:4px solid var(--teal);">
+      <div style="display:flex;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:12px">
+        <div><b style="font-size:16px;">${esc(p.name)}</b> <span class="badge badge-${p.status==='done'?'done':'open'}">${esc(p.type)}</span></div>
+        <div>Грант: <b>${money(p.grant)}</b> · ${stagesDone}/${p.stages.length} этапов</div>
+      </div>
+      <ul class="stage-list">
+        ${p.stages.map((s,i)=>`<li class="${s.done?'done':''}">
+          <div class="checkbox ${s.done?'checked':''}" ${canMark&&!s.done?`onclick="markStage('${p.id}',${i})"`:''}>✓</div>
+          <span style="${s.done?'text-decoration:line-through;opacity:.6':''}">${i+1}. ${esc(s.name)}</span>
+        </li>`).join('')}
+      </ul>
+    </div>`;
+}
+function createProject(){
+  const name = document.getElementById('projName').value.trim();
+  const type = document.getElementById('projType').value;
+  const grant = parseInt(document.getElementById('projGrant').value)||0;
+  if (!name){ toast('Ошибка','Введите название','danger'); return; }
+  const u = state.user;
+  const id = 'p'+DB.seq.proj++;
+  const stageNames = type==='Строительство'
+    ? ['Приход в администрацию','Выбор проекта','Запрос гранта','Согласование в Деп. Градстрой','Покупка ресурсов','Постановка на карту','Открытие объекта','Медийное освещение','Завершение сбора документов','Капитализация проекта']
+    : ['Соцопрос/инфодействие','Публикация в СМИ','Сбор команды','Капитализация'];
+  DB.projects[id] = {id,name,type,ownerId:u.id,corpId:u.corpId,grant,status:'active',stages:stageNames.map(n=>({name:n,done:false}))};
+  save(); toast('Готово','Проект создан','success'); renderApp();
+}
+function markStage(pid,idx){
+  const p = DB.projects[pid]; p.stages[idx].done = true;
+  if (p.stages.every(s=>s.done)){ p.status='done';
+    addNotification('Проект завершён','Проект «'+p.name+'» прошёл все этапы. Ожидается капитализация в администрации.','success');
+  }
+  save(); renderApp();
+}
+
+/* ============ TENDERS ============ */
+function pageTenders(){
+  const u = state.user;
+  const isAdmin = ['superadmin','service'].includes(u.role);
+  return `<div class="card"><h2>🏆 Тендеры</h2>
+    <div class="table-wrap">
+    <table><thead><tr><th>Название</th><th>Сумма</th><th>Цикл</th><th>Статус</th><th>Победитель</th>${isAdmin?'<th></th>':''}</tr></thead><tbody>
+      ${Object.values(DB.tenders).map(t=>`<tr>
+        <td>${esc(t.title)}</td><td>${money(t.amount)}</td><td>${t.cycle}</td>
+        <td><span class="badge badge-${t.status==='open'?'open':'done'}">${t.status}</span></td>
+        <td>${t.winnerCorpId?esc(DB.corporations[t.winnerCorpId]?.name):'—'}</td>
+        ${isAdmin&&t.status==='open'?`<td><button class="btn btn-success btn-sm" onclick="awardTender('${t.id}')">Присудить</button></td>`:isAdmin?'<td></td>':''}
+      </tr>`).join('')}
+    </tbody></table>
+    </div>
+  </div>`;
+}
+function awardTender(tid){
+  const t = DB.tenders[tid];
+  const corpId = prompt('ID корпорации-победителя (c1...c42):');
+  if (!corpId || !DB.corporations[corpId]) return toast('Ошибка','Корпорация не найдена','danger');
+  t.status='done'; t.winnerCorpId=corpId;
+  transfer('SYS', corpId, t.amount, 'tender', 'Тендер: '+t.title);
+  addNotification('Тендер завершён','Тендер «'+t.title+'» присуждён '+DB.corporations[corpId].name+'. Сумма '+money(t.amount)+' перечислена.','success');
+  renderApp();
+}
+
+/* ============ CAREER ============ */
+function pageCareer(){
+  const u = state.user;
+  const tab = state.careerTab || 'jobs';
+  const myJobs = Object.values(DB.jobs).filter(j=>j.takenBy===u.id);
+  const myInterviews = Object.values(DB.interviews||{}).filter(i=>i.playerId===u.id);
+  const pendingInt = myInterviews.filter(i=>i.status==='pending').length;
+
+  return `
+    <div class="card">
+      <h2>🎓 Карьера — ${esc(u.profession||'без профессии')} · ${esc(u.level||'—')}</h2>
+      <div class="grid grid-3">
+        <div class="stat"><div class="stat-label">Профессия</div><div class="stat-value" style="font-size:16px">${esc(u.profession||'Не назначена')}</div></div>
+        <div class="stat"><div class="stat-label">Уровень</div><div class="stat-value" style="font-size:16px">${esc(u.level||'—')}</div></div>
+        <div class="stat"><div class="stat-label">Заданий выполнено</div><div class="stat-value">${myJobs.filter(j=>j.status==='done').length}</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <button class="${tab==='jobs'?'active':''}" onclick="state.careerTab='jobs';renderApp()">📚 Задания</button>
+        <button class="${tab==='interviews'?'active':''}" onclick="state.careerTab='interviews';renderApp()">
+          🎤 Собеседования ${pendingInt?`(${pendingInt})`:''}
+        </button>
+      </div>
+      ${tab==='jobs' ? renderCareerJobs(u, myJobs) : renderCareerInterviews(u, myInterviews)}
+    </div>`;
+}
+
+function renderCareerJobs(u, myJobs){
+  return `
+    <h3 style="margin-bottom:16px;">📚 Доступные задания</h3>
+    ${renderJobsForLevel(u)}
+    <h3 style="margin-top:32px; margin-bottom:16px;">📌 Мои задания (${myJobs.length})</h3>
+    ${myJobs.length ? myJobs.map(j=>`<div class="list-item"><div><b>${esc(j.title)}</b><div style="font-size:12px;color:var(--muted);margin-top:4px;">${money(j.reward)}</div></div>
+      <span class="badge badge-${j.status==='done'?'done':'pending'}">${j.status==='done'?'Выполнено':'В работе'}</span></div>`).join('') : '<div class="empty">Нет заданий</div>'}
+  `;
+}
+
+function renderCareerInterviews(u, myInterviews){
+  const levels = ['junior','middle','senior'];
+  const curIdx = levels.indexOf(u.level || 'junior');
+  const targetLevel = (curIdx >= 0 && curIdx < 2) ? levels[curIdx + 1] : null;
+  const hasPending = myInterviews.some(i => i.status === 'pending');
+  const canRequest = !!u.profession && !!targetLevel && !hasPending;
+
+  return `
+    <div class="info-banner">
+      💡 Собеседование — путь к повышению. Подайте заявку, руководитель карьерного центра проведёт собеседование и вынесет решение.
+    </div>
+
+    ${canRequest ? `
+      <div class="request-interview-panel">
+        <h3>📝 Подать заявку на собеседование</h3>
+        <div class="level-arrow">
+          Текущий: <b>${esc(u.level)}</b> <span class="arrow">→</span> Целевой: <b>${esc(targetLevel)}</b>
+        </div>
+        <div class="form-row" style="margin-top:14px;">
+          <input id="interviewNotes" placeholder="Кратко о себе (для руководителя)">
+          <button class="btn btn-primary" onclick="requestInterview()">Отправить заявку</button>
+        </div>
+      </div>
+    ` : `
+      ${u.level === 'senior' ? '<div class="info-banner" style="background:#e8f5e9; color:var(--success); border-left-color:var(--success);">🏆 Вы достигли максимального уровня (senior). Собеседования больше не требуются.</div>' : ''}
+      ${!u.profession ? '<div class="info-banner" style="background:#fff3e0; color:var(--warning); border-left-color:var(--warning);">⚠ Для собеседования нужна профессия. Обратитесь в Карьерный центр.</div>' : ''}
+      ${hasPending ? '<div class="info-banner" style="background:#fff3e0; color:var(--warning); border-left-color:var(--warning);">⏳ Ваша заявка на собеседование уже на рассмотрении руководителя.</div>' : ''}
+    `}
+
+    <h3 style="margin-top:28px; margin-bottom:16px;">📋 Мои собеседования (${myInterviews.length})</h3>
+    ${myInterviews.length ? myInterviews.sort((a,b)=>b.requestedAt-a.requestedAt).map(i=>renderInterviewCard(i, false)).join('') : '<div class="empty">Вы ещё не проходили собеседований</div>'}
+  `;
+}
+
+function renderInterviewCard(i, showPlayer){
+  const statuses = {
+    pending: { label: '⏳ Ожидает', cls: 'pending' },
+    passed: { label: '✅ Пройдено', cls: 'passed' },
+    failed: { label: '❌ Не пройдено', cls: 'failed' }
+  };
+  const st = statuses[i.status] || statuses.pending;
+  const player = DB.users[i.playerId];
+
+  return `
+    <div class="interview-card ${st.cls}">
+      <div class="interview-header">
+        <div style="flex: 1; min-width: 0;">
+          ${showPlayer && player ? `<div class="interview-title">${esc(player.name)} <span style="font-size:12px;color:var(--muted);font-weight:500;">(${esc(player.id)})</span></div>` : ''}
+          <div class="level-arrow">
+            ${esc(i.fromLevel)} <span class="arrow">→</span> ${esc(i.toLevel)}
+          </div>
+          <div class="interview-meta">Профессия: <b>${esc(i.profession)}</b></div>
+          ${i.notes ? `<div class="interview-meta quote">«${esc(i.notes)}»</div>` : ''}
+          <div class="interview-meta">📅 Подано: ${new Date(i.requestedAt).toLocaleString('ru-RU')}</div>
+          ${i.conductedAt ? `<div class="interview-meta">✔ Проведено: ${new Date(i.conductedAt).toLocaleString('ru-RU')} · ${esc(i.conductedBy)}</div>` : ''}
+        </div>
+        <span class="badge badge-${i.status==='passed'?'done':i.status==='failed'?'danger':'pending'}">${st.label}</span>
+      </div>
+      ${showPlayer && i.status === 'pending' ? `
+        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--border);">
+          <div class="form-row" style="margin-bottom: 10px;">
+            <input id="intNotes_${i.id}" placeholder="Заметки по результатам собеседования (необязательно)" style="flex: 2;">
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-success btn-sm" onclick="conductInterview('${i.id}', true)">✓ Пройдено (повысить)</button>
+            <button class="btn btn-danger btn-sm" onclick="conductInterview('${i.id}', false)">✕ Не пройдено</button>
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function requestInterview(){
+  const u = state.user;
+  const notes = document.getElementById('interviewNotes')?.value?.trim() || '';
+  if (!u.profession) return toast('Ошибка', 'Сначала получите профессию', 'danger');
+  if (u.level === 'senior') return toast('Ошибка', 'Вы уже на максимальном уровне', 'warning');
+  const levels = ['junior','middle','senior'];
+  const cur = levels.indexOf(u.level || 'junior');
+  if (cur < 0 || cur >= 2) return toast('Ошибка', 'Повышение недоступно', 'danger');
+  const existing = Object.values(DB.interviews || {}).find(i => i.playerId === u.id && i.status === 'pending');
+  if (existing) return toast('Ошибка', 'У вас уже есть активная заявка', 'warning');
+
+  const id = 'int' + DB.seq.interv++;
+  DB.interviews[id] = {
+    id, playerId: u.id, profession: u.profession,
+    fromLevel: u.level || 'junior', toLevel: levels[cur + 1],
+    status: 'pending', notes, requestedAt: Date.now(),
+    conductedBy: null, conductedAt: null, resultNotes: ''
+  };
+  save();
+  addNotification('Заявка на собеседование', u.name + ' подал(а) заявку: ' + (u.level || 'junior') + ' → ' + levels[cur + 1], 'success');
+  renderApp();
+}
+
+function conductInterview(iid, passed){
+  const i = DB.interviews[iid];
+  if (!i || i.status !== 'pending') return toast('Ошибка', 'Заявка не найдена или уже обработана', 'danger');
+  i.status = passed ? 'passed' : 'failed';
+  i.conductedBy = state.user.id;
+  i.conductedAt = Date.now();
+  i.resultNotes = document.getElementById('intNotes_' + iid)?.value?.trim() || '';
+
+  if (passed){
+    const player = DB.users[i.playerId];
+    if (player){
+      player.level = i.toLevel;
+      addNotification('Повышение', player.name + ' успешно прошёл собеседование и повышен до ' + i.toLevel, 'success');
+    }
+  } else {
+    addNotification('Собеседование не пройдено', 'Заявка игрока ' + i.playerId + ' отклонена', 'warning');
+  }
+  save();
+  renderApp();
+}
+
+function renderJobsForLevel(u){
+  if (!u.profession) return '<div class="empty">Обратитесь в Карьерный центр для назначения профессии</div>';
+  const level = u.level||'junior';
+  const jobs = Object.values(DB.jobs).filter(j=>j.profession===u.profession && j.level===level && j.status==='available').slice(0,10);
+  if (!jobs.length) return '<div class="empty">Нет доступных заданий</div>';
+  return jobs.map(j=>`<div class="list-item"><div><b>${esc(j.title)}</b><div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(j.description)} · ${money(j.reward)}</div></div>
+    <button class="btn btn-primary btn-sm" onclick="takeJob('${j.id}')">Приступить</button></div>`).join('');
+}
+function takeJob(jid){
+  const j = DB.jobs[jid]; j.status='taken'; j.takenBy=state.user.id;
+  save(); toast('Готово','Задание взято в работу','success'); renderApp();
+}
+function pageJobsAdmin(){
+  const jobs = Object.values(DB.jobs).filter(j=>j.status!=='available');
+  return `<div class="card"><h2>📚 Задания в работе</h2>
+    ${jobs.length?jobs.map(j=>`<div class="list-item">
+      <div><b>${esc(j.title)}</b><div style="font-size:12px;color:var(--muted);margin-top:4px;">Исполнитель: ${esc(j.takenBy)} · ${money(j.reward)} · ${j.status}</div></div>
+      ${j.status==='taken'?`<button class="btn btn-success btn-sm" onclick="approveJob('${j.id}')">Подтвердить + оплатить</button>`:'<span class="badge badge-done">Оплачено</span>'}
+    </div>`).join(''):'<div class="empty">Нет активных заданий</div>'}
+  </div>`;
+}
+function approveJob(jid){
+  const j = DB.jobs[jid];
+  if (j.status!=='taken') return;
+  transfer('SYS', j.takenBy, j.reward, 'salary', 'Оплата задания: '+j.title);
+  j.status='done';
+  save(); addNotification('Задание оплачено','Задание «'+j.title+'» подтверждено. '+money(j.reward)+' перечислено на счёт '+j.takenBy+'.','success');
+  renderApp();
+}
+function pagePromotions(){
+  const players = Object.values(DB.users).filter(u=>u.role==='player'||u.role==='finance');
+  return `<div class="card"><h2>📈 Повышение уровней</h2>
+    <div class="search-bar-wrap" style="margin-bottom:16px; max-width:100%;">
+      <input id="promoSearch" placeholder="🔍 Поиск игрока по имени или ID..." oninput="filterPromo()">
+    </div>
+    <div id="promoList">
+    ${players.map(u=>`<div class="list-item promo-row" data-search="${esc((u.name+' '+u.id).toLowerCase())}">
+      <div><b>${esc(u.name)}</b> · ${esc(u.profession||'—')} · <span class="badge badge-open">${esc(u.level||'—')}</span></div>
+      <button class="btn btn-success btn-sm" onclick="promote('${u.id}')">Повысить</button>
+    </div>`).join('')}
+    </div>
+  </div>`;
+}
+function filterPromo(){
+  const q = (document.getElementById('promoSearch')?.value||'').toLowerCase().trim();
+  document.querySelectorAll('.promo-row').forEach(el=>{
+    el.style.display = (!q || (el.dataset.search||'').includes(q)) ? '' : 'none';
+  });
+}
+function promote(uid){
+  const u = DB.users[uid];
+  const levels = ['junior','middle','senior'];
+  const cur = levels.indexOf(u.level||'junior');
+  if (cur<0||cur>=2) return toast('Ошибка','Уже senior','warning');
+  u.level = levels[cur+1]; save();
+  addNotification('Повышение','Игрок '+u.name+' повышен до '+u.level+'.','success');
+  renderApp();
+}
+
+/* ============ TRANSFERS ============ */
+function pageTransfers(){
+  const u = state.user;
+  const isFinance = u.role==='finance';
+  const fromId = isFinance ? u.corpId : 'SYS';
+  const fromBalance = isFinance ? DB.corporations[u.corpId].balance : '∞';
+  return `
+    <div class="card">
+      <h2>💸 Перевод средств</h2>
+      <div class="stat" style="margin-bottom:20px"><div class="stat-label">Доступно</div><div class="stat-value">${isFinance?money(fromBalance):'Системный счёт'}</div></div>
+      <div class="form-row">
+        <select id="txTo">${Object.values(DB.users).filter(x=>x.id!==u.id).map(x=>`<option value="${x.id}">${esc(x.name)} (${x.id})</option>`).join('')}
+          ${Object.values(DB.corporations).map(c=>`<option value="${c.id}">[Корп] ${esc(c.name)}</option>`).join('')}
+          ${Object.values(DB.services).map(s=>`<option value="${s.id}">[Служба] ${esc(s.name)}</option>`).join('')}
+        </select>
+        <input id="txAmount" type="number" placeholder="Сумма ₽">
+        <input id="txDesc" placeholder="Назначение">
+        <button class="btn btn-primary" onclick="doTransfer()">Отправить</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>📜 История транзакций</h2>
+      <div class="table-wrap">
+      <table><thead><tr><th>Дата</th><th>От</th><th>Кому</th><th>Сумма</th><th>Описание</th></tr></thead><tbody>
+        ${DB.transactions.slice(0,20).map(t=>`<tr><td>${new Date(t.ts).toLocaleString('ru-RU')}</td><td>${esc(t.from)}</td><td>${esc(t.to)}</td><td>${money(t.amount)}</td><td>${esc(t.desc)}</td></tr>`).join('')}
+      </tbody></table>
+      </div>
+    </div>`;
+}
+function doTransfer(){
+  const u = state.user;
+  const to = document.getElementById('txTo').value;
+  const amount = parseInt(document.getElementById('txAmount').value);
+  const desc = document.getElementById('txDesc').value||'Перевод';
+  if (!amount||amount<=0) return toast('Ошибка','Введите сумму','danger');
+  const from = u.role==='finance' ? u.corpId : 'SYS';
+  if (!transfer(from, to, amount, 'transfer', desc)) return toast('Ошибка','Недостаточно средств','danger');
+  toast('Готово','Перевод выполнен','success'); renderApp();
+}
+
+/* ============ SERVICE PAGES ============ */
+function pageServiceProjects(){
+  const list = Object.values(DB.projects);
+  return `<div class="card"><h2>📋 Проекты в работе</h2>
+    ${list.length?list.map(p=>`<div class="list-item"><div><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(p.type)} · ${p.stages.filter(s=>s.done).length}/${p.stages.length} этапов</div></div>
+      <span class="badge badge-${p.status==='done'?'done':'open'}">${p.status}</span></div>`).join(''):'<div class="empty">Нет проектов</div>'}
+  </div>`;
+}
+function pageGrants(){
+  return `<div class="card"><h2>💵 Выдача грантов</h2>
+    <div class="form-row">
+      <select id="grantTo">${Object.values(DB.users).filter(x=>x.role==='player').slice(0,100).map(x=>`<option value="${x.id}">${esc(x.name)} (${x.id})</option>`).join('')}</select>
+      <input id="grantAmount" type="number" placeholder="Сумма гранта">
+      <input id="grantDesc" placeholder="Назначение">
+      <button class="btn btn-primary" onclick="issueGrant()">Выдать грант</button>
+    </div>
+  </div>`;
+}
+function issueGrant(){
+  const to = document.getElementById('grantTo').value;
+  const amount = parseInt(document.getElementById('grantAmount').value);
+  const desc = document.getElementById('grantDesc').value||'Грант';
+  if (!amount) return;
+  transfer('SYS', to, amount, 'grant', desc);
+  addNotification('Грант выдан','Игроку '+to+' перечислен грант '+money(amount)+'.','success');
+  renderApp();
+}
+
+/* ============ INSPECTOR ============ */
+function pageInspections(){
+  const list = Object.values(DB.projects);
+  return `<div class="card"><h2>✅ Проверки объектов</h2>
+    ${list.map(p=>`<div class="list-item"><div><b>${esc(p.name)}</b> · ${esc(p.type)}</div>
+      <button class="btn btn-success btn-sm" onclick="inspectProject('${p.id}')">✓ Подтвердить качество</button></div>`).join('')||'<div class="empty">Нет объектов</div>'}
+  </div>`;
+}
+function inspectProject(pid){
+  const p = DB.projects[pid];
+  addNotification('Инспекция пройдена','Объект «'+p.name+'» проверен и подтверждён инспектором.','success');
+}
+
+/* ============ FINANCE ============ */
+function pageCorpAccount(){
+  const u = state.user;
+  const c = DB.corporations[u.corpId];
+  return `
+    <div class="card"><h2>🏢 ${esc(c.name)}</h2>
+      <div class="stat" style="margin-bottom:20px;"><div class="stat-label">Баланс корпорации</div><div class="stat-value">${money(c.balance)}</div></div>
+      <h3 style="margin-top:24px">Участники (${c.members.length})</h3>
+      ${c.members.map(mid=>{ const m = DB.users[mid]; return m?`<div class="list-item"><div>${esc(m.name)} <span class="badge badge-open" style="margin-left:8px;">${esc(m.role)}</span></div><div style="font-weight:700;">${money(m.balance)}</div></div>`:'';}).join('')}
+    </div>`;
+}
+function pageApplications(){
+  return `<div class="card"><h2>📨 Заявки корпорации</h2><div class="empty">Заявок нет</div></div>`;
+}
+
+/* ============ CAREER HEAD ============ */
+function pageInterviews(){
+  const all = Object.values(DB.interviews || {});
+  const pending = all.filter(i => i.status === 'pending').sort((a,b) => a.requestedAt - b.requestedAt);
+  const completed = all.filter(i => i.status !== 'pending').sort((a,b) => (b.conductedAt||0) - (a.conductedAt||0));
+
+  return `
+    <div class="card">
+      <h2>🎤 Собеседования</h2>
+      <div class="grid grid-2" style="margin-bottom: 24px;">
+        <div class="stat"><div class="stat-label">⏳ Ожидают проведения</div><div class="stat-value">${pending.length}</div></div>
+        <div class="stat"><div class="stat-label">✅ Проведено всего</div><div class="stat-value">${completed.length}</div></div>
+      </div>
+
+      <h3 style="margin-bottom: 16px;">⏳ Заявки на собеседование</h3>
+      ${pending.length ? pending.map(i => renderInterviewCard(i, true)).join('') : '<div class="empty">Нет активных заявок</div>'}
+
+      <h3 style="margin-top: 32px; margin-bottom: 16px;">📋 История собеседований</h3>
+      ${completed.length ? completed.slice(0, 30).map(i => renderInterviewCard(i, true)).join('') : '<div class="empty">Собеседований ещё не проводилось</div>'}
+    </div>
+  `;
+}
+
+/* ============ MEDIA ============ */
+function pageMedia(){
+  return `<div class="card"><h2>📰 Медиа и Маркет</h2>
+    <div class="grid grid-3">
+      <button class="btn btn-primary" style="padding:20px" onclick="createMediaReq('Заказная публикация')">📝 Заказная публикация</button>
+      <button class="btn btn-primary" style="padding:20px" onclick="createMediaReq('Покупка экранного времени')">📺 Экранное время</button>
+      <button class="btn btn-primary" style="padding:20px" onclick="createMediaReq('Свободная публикация')">📢 Предложить публикацию</button>
+    </div>
+    <h3 style="margin-top:32px">Мои заявки</h3>
+    ${Object.values(DB.mediaRequests).filter(r=>r.authorId===state.user.id).map(r=>`<div class="list-item"><div><b>${esc(r.type)}</b> · ${esc(r.title)}<div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(r.text)}</div></div>
+      <span class="badge badge-${r.status==='approved'?'done':r.status==='rejected'?'danger':'pending'}">${r.status}</span></div>`).join('')||'<div class="empty">Заявок нет</div>'}
+  </div>`;
+}
+function createMediaReq(type){
+  const title = prompt('Заголовок:');
+  if (!title) return;
+  const text = prompt('Текст публикации:');
+  if (!text) return;
+  const id = 'm'+DB.seq.media++;
+  DB.mediaRequests[id] = {id, type, title, text, authorId:state.user.id, corpId:state.user.corpId||null, status:'pending', cost:5000};
+  save(); toast('Готово','Заявка отправлена на модерацию','success'); renderApp();
+}
+function pageModeration(){
+  const pending = Object.values(DB.mediaRequests).filter(r=>r.status==='pending');
+  return `<div class="card"><h2>🛡 Модерация публикаций</h2>
+    ${pending.length?pending.map(r=>`<div style="background:var(--bg);padding:20px;border-radius:16px;margin-bottom:16px; border:1px solid var(--border);">
+      <div><b>${esc(r.title)}</b> <span class="badge badge-pending">${esc(r.type)}</span></div>
+      <div style="font-size:14px;margin:12px 0">${esc(r.text)}</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="approveMedia('${r.id}')">✓ Одобрить (${money(r.cost)})</button>
+      <button class="btn btn-danger btn-sm" onclick="rejectMedia('${r.id}')">✕ Отклонить</button></div>
+    </div>`).join(''):'<div class="empty">Заявок нет</div>'}
+  </div>`;
+}
+function approveMedia(mid){
+  const r = DB.mediaRequests[mid];
+  if (r.corpId && DB.corporations[r.corpId].balance < r.cost) return toast('Ошибка','Недостаточно средств на счёте корпорации','danger');
+  if (r.corpId) transfer(r.corpId, 'SYS', r.cost, 'media', 'Медиа: '+r.title);
+  r.status='approved'; save();
+  addNotification('Публикация одобрена','«'+r.title+'» передана SMM-менеджеру.','success'); renderApp();
+}
+function rejectMedia(mid){ DB.mediaRequests[mid].status='rejected'; save(); renderApp(); }
+function pageMediaCards(){
+  return `<div class="card"><h2>🎫 Карточки медиа</h2>
+    ${Object.values(DB.mediaRequests).filter(r=>r.status==='approved').map(r=>`<div class="list-item"><div><b>${esc(r.title)}</b> · ${esc(r.type)}</div><span class="badge badge-done">Одобрено</span></div>`).join('')||'<div class="empty">Карточек нет</div>'}
+  </div>`;
+}
+function pageSMM(){
+  const approved = Object.values(DB.mediaRequests).filter(r=>r.status==='approved');
+  return `<div class="card"><h2>📥 Активные заявки для публикации</h2>
+    ${approved.length?approved.map(r=>`<div style="background:var(--bg);padding:20px;border-radius:16px;margin-bottom:16px; border:1px solid var(--border);">
+      <div><b>${esc(r.title)}</b></div>
+      <div style="font-size:14px;margin:12px 0">${esc(r.text)}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">Автор: ${esc(r.authorId)}</div>
+      <button class="btn btn-primary btn-sm" onclick="markPublished('${r.id}')">Опубликовано в ТГ/ВК</button>
+    </div>`).join(''):'<div class="empty">Нет одобренных публикаций</div>'}
+  </div>`;
+}
+function markPublished(mid){ DB.mediaRequests[mid].status='published'; save(); toast('Готово','Публикация отмечена как опубликованная','success'); renderApp(); }
+
+/* ============ INVESTOR ============ */
+function pageInvest(){
+  return `<div class="card"><h2>💼 Проинвестировать</h2>
+    <div class="form-row">
+      <select id="investCorp">${Object.values(DB.corporations).map(c=>`<option value="${c.id}">${esc(c.name)} (${money(c.balance)})</option>`).join('')}</select>
+      <input id="investAmount" type="number" placeholder="Сумма инвестиции">
+      <input id="investDesc" placeholder="Комментарий">
+      <button class="btn btn-primary" onclick="doInvest()">💰 Проинвестировать</button>
+    </div>
+    <div class="stat" style="margin-top:24px"><div class="stat-label">Мой баланс</div><div class="stat-value">${money(state.user.balance)}</div></div>
+  </div>`;
+}
+function doInvest(){
+  const to = document.getElementById('investCorp').value;
+  const amount = parseInt(document.getElementById('investAmount').value);
+  const desc = document.getElementById('investDesc').value||'Частный капитал';
+  if (!amount) return;
+  if (!transfer(state.user.id, to, amount, 'invest', desc)) return toast('Ошибка','Недостаточно средств','danger');
+  addNotification('Инвестиция','Инвестор вложил '+money(amount)+' в '+DB.corporations[to].name+'.','success');
+  renderApp();
+}
+function pagePortfolio(){
+  const txs = DB.transactions.filter(t=>t.from===state.user.id && t.type==='invest');
+  return `<div class="card"><h2>📊 Портфель</h2>
+    ${txs.length?txs.map(t=>`<div class="list-item"><div>${esc(t.desc)} → ${esc(DB.corporations[t.to]?.name||t.to)}</div><div style="font-weight:700;">${money(t.amount)}</div></div>`).join(''):'<div class="empty">Инвестиций нет</div>'}
+  </div>`;
+}
+function pageInvestorList(){ return pageInvest(); }
+
+/* ============ ACHIEVEMENTS ============ */
+function pageAchievements(){
+  const u = state.user;
+  const personal = Object.values(DB.achievements).filter(a=>a.type==='user'&&a.ownerId===u.id);
+  const team = Object.values(DB.achievements).filter(a=>a.type==='corp'&&a.ownerId===u.corpId);
+  return `<div class="card"><h2>🎖 Достижения</h2>
+    <h3>Личные</h3>
+    ${personal.length?personal.map(a=>renderAch(a)).join(''):'<div class="empty">Личных достижений нет</div>'}
+    <h3 style="margin-top:24px">Командные</h3>
+    ${team.length?team.map(a=>renderAch(a)).join(''):'<div class="empty">Командных достижений нет</div>'}
+  </div>`;
+}
+function renderAch(a){
+  const pct = Math.min(100, Math.round(a.progress/a.target*100));
+  return `<div style="background:var(--bg);padding:16px;border-radius:16px;margin-bottom:12px; border:1px solid var(--border); border-left:4px solid var(--teal);">
+    <div style="display:flex;justify-content:space-between;font-weight:700;"><b>${esc(a.title)}</b><span>${a.progress}/${a.target}</span></div>
+    <div style="height:8px;background:var(--border);border-radius:4px;margin-top:12px; overflow:hidden;"><div style="height:100%;width:${pct}%;background:var(--crimson);border-radius:4px; transition: width 0.3s ease;"></div></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:8px; font-weight:600;">Награда: ${money(a.reward)}</div>
+  </div>`;
+}
+
+/* ============ SETTINGS ============ */
+function pageSettings(){
+  return `
+    <div class="card">
+      <h2>⚙ Настройки игры</h2>
+      <h3>Типы проектов</h3>
+      <div class="form-row"><input id="newProjType" placeholder="Новый тип проекта"><button class="btn btn-primary" onclick="addProjType()">+ Добавить</button></div>
+      ${DB.settings.projectTypes.map(t=>`<div class="list-item"><span style="font-weight:600;">${esc(t)}</span><button class="btn btn-danger btn-sm" onclick="delProjType('${esc(t)}')">✕</button></div>`).join('')}
+
+      <h3 style="margin-top:32px">Профессии</h3>
+      <div class="form-row"><input id="newProf" placeholder="Новая профессия"><button class="btn btn-primary" onclick="addProf()">+ Добавить</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${DB.settings.professions.map(p=>`<span class="badge badge-open" style="padding:8px 12px; font-size:13px;">${esc(p)} <span style="cursor:pointer;color:var(--danger);margin-left:8px; font-weight:bold;" onclick="delProf('${esc(p)}')">✕</span></span>`).join('')}</div>
+
+      <h3 style="margin-top:32px">Лимит выкупа района</h3>
+      <div class="form-row"><input type="number" id="districtLimit" value="${DB.settings.districtLimit}"><button class="btn btn-primary" onclick="saveDistrictLimit()">Сохранить</button></div>
+
+      <h3 style="margin-top:32px">Процент по кредитам</h3>
+      <div class="form-row"><input type="number" id="loanRate" value="${DB.settings.loanRatePct}"><button class="btn btn-primary" onclick="saveLoanRate()">Сохранить</button></div>
+    </div>`;
+}
+function addProjType(){ const v=document.getElementById('newProjType').value.trim(); if(v){ DB.settings.projectTypes.push(v); save(); renderApp(); } }
+function delProjType(v){ DB.settings.projectTypes=DB.settings.projectTypes.filter(x=>x!==v); save(); renderApp(); }
+function addProf(){ const v=document.getElementById('newProf').value.trim(); if(v){ DB.settings.professions.push(v); save(); renderApp(); } }
+function delProf(v){ DB.settings.professions=DB.settings.professions.filter(x=>x!==v); save(); renderApp(); }
+function saveDistrictLimit(){ DB.settings.districtLimit=parseInt(document.getElementById('districtLimit').value)||10000; save(); toast('Готово','Лимит обновлён','success'); }
+function saveLoanRate(){ DB.settings.loanRatePct=parseInt(document.getElementById('loanRate').value)||10; save(); toast('Готово','Ставка обновлена','success'); }
+
+/* ============ INIT ============ */
+load();
+const savedUser = localStorage.getItem('bpt_current');
+if (savedUser && DB.users[savedUser]){ state.user = DB.users[savedUser]; renderApp(); startCycleWatch(); }
+else renderLogin();
+</script>
+</body>
+</html>
