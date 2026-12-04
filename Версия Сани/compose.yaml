@@ -1,0 +1,37 @@
+name: bpt-sanya
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bpt
+      POSTGRES_USER: bpt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bpt", "-d", "bpt"]
+      interval: 3s
+      retries: 30
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: bpt
+      PGDATABASE: bpt
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${BPT_PORT:-31842}:31842"
+    volumes:
+      - organizer:/app/data
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:31842/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s
+volumes:
+  postgres:
+  organizer:

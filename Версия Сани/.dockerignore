@@ -1,0 +1,6 @@
+**
+!package*.json
+!*.mjs
+!online.js
+!fonts/
+!bpt_platform_exchange_v12.html
