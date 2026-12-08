@@ -634,6 +634,15 @@ body:has(.modal-backdrop) { overflow:hidden }
   #notifArea { top:8px; bottom:auto; max-height:40dvh; overflow-y:auto }
 }
 #notifArea{top:max(12px,env(safe-area-inset-top));bottom:auto;left:auto;right:12px;max-width:min(360px,calc(100vw - 24px));z-index:10000}
+
+.tender-section .tender-card { border:1px solid var(--border); border-radius:16px; padding:20px; margin:12px 0; background:var(--white); }
+.tender-section .tender-card.tender-returned { border:2px solid var(--crimson); background:var(--crimson-light); }
+.tender-section .tender-status { font-weight:700; color:var(--teal-dark); }
+.tender-section .tender-returned .tender-status { color:var(--crimson); }
+.tender-section .tender-report { width:100%; min-height:220px; resize:vertical; }
+.tender-section .tender-review { width:100%; min-height:110px; resize:vertical; }
+.tender-section .form-col { margin-top:12px; }
+.tender-section .tender-reward { color:var(--teal-dark); font-weight:800; }
 </style>
 </head>
 <body>
@@ -2157,7 +2166,7 @@ function startCycle(){
   const c = DB.cycles;
   if(c.running||c.current>=c.total)return toast('Цикл не запущен','Лимит циклов достигнут или текущий цикл ещё идёт','warning');
   c.current++; c.running = true; c.endsAt = Date.now() + c.durationSec*1000;
-  const startIdx = (c.current - 1) * 10;
+  const startIdx = ((c.current - 1) * 10) % TENDERS_POOL.length;
   const pool=TENDERS_POOL.slice(startIdx,startIdx+10);
   pool.forEach(tpl => {
     if(Object.values(DB.tenders).some(t=>Number(t.cycle)===c.current&&String(t.poolId)===String(tpl.n)))return;
@@ -2246,19 +2255,20 @@ function updateTimerDisplay(){
   el.className = 'timer running' + (left<60?' warning':'');
   el.textContent = `⏱ Цикл ${c.current} · ${m}:${String(s).padStart(2,'0')}`;
 }
-function resetGame(){
+function resetGame(full=false){
   if(!requireRole('superadmin'))return;
-  openModal('Подтверждение сброса игры',`<div class="warn-banner">Будут удалены аккаунты игроков вместе с их личными балансами. Служебные кабинеты и история партии сохранятся.</div>
-    <div class="form-col"><label>Для продолжения введите точно: СБРОС ИГРЫ</label><input id="resetGamePhrase" autocomplete="off" placeholder="СБРОС ИГРЫ"><button class="btn btn-danger" onclick="confirmResetGameStepOne()">Продолжить к подтверждению данных</button></div>`);
+  openModal('Подтверждение сброса игры',`<div class="warn-banner">${full?'Текущая партия завершится. Перед сбросом можно экспортировать резервную копию.':'Будут удалены аккаунты игроков вместе с их личными балансами. Служебные кабинеты и история партии сохранятся.'}</div>
+    <div class="form-col"><label>Для продолжения введите точно: СБРОС ИГРЫ</label><input id="resetGamePhrase" autocomplete="off" placeholder="СБРОС ИГРЫ"><button class="btn btn-danger" onclick="confirmResetGameStepOne(${full})">Продолжить к подтверждению данных</button></div>`);
 }
-function confirmResetGameStepOne(){
+function confirmResetGameStepOne(full=false){
   if(!requireRole('superadmin'))return;
   const value=(document.getElementById('resetGamePhrase')?.value||'').trim();
   if(value!=='СБРОС ИГРЫ')return toast('Подтверждение не совпадает','Введите фразу «СБРОС ИГРЫ» без изменений','danger');
+  if(full)return openModal('Подтверждение новой партии',`<div class="warn-banner">Начальные балансы корпораций составят 6 000 ₽. Текущие игроки смогут зарегистрироваться заново.</div><div class="form-col"><label>Введите точно: НАЧАТЬ НОВУЮ ПАРТИЮ</label><input id="resetDataPhrase" autocomplete="off"><button class="btn btn-danger" onclick="executeFullGameReset(true)">Начать новую партию</button></div>`);
   openModal('Подтверждение удаления игроков',`<div class="warn-banner">Это последний шаг. Будут удалены только аккаунты с ролью «Игрок». Отменить действие будет невозможно.</div>
     <div class="form-col"><label>Для окончательного сброса введите точно: УДАЛИТЬ ИГРОКОВ</label><input id="resetDataPhrase" autocomplete="off" placeholder="УДАЛИТЬ ИГРОКОВ"><button class="btn btn-danger" onclick="executeFullGameReset()">Удалить аккаунты игроков</button></div>`);
 }
-function executeFullGameReset(){
+function executeFullGameReset(full=false){
   if(!requireRole('superadmin'))return;
   const value=(document.getElementById('resetDataPhrase')?.value||'').trim();
   if(value!=='УДАЛИТЬ ИГРОКОВ')return toast('Подтверждение не совпадает','Введите фразу «УДАЛИТЬ ИГРОКОВ» без изменений','danger');
@@ -2403,7 +2413,7 @@ function pageProjects(){
         ${p.status==='completion_submitted'?`<div class="info-banner" style="margin-top:12px;">Все этапы отмечены. Проект ожидает итогового решения администрации.</div>`:''}
         ${p.status==='completed'?`<div class="info-banner" style="margin-top:12px;">Проект принят. ${p.rewardPaid?`Награда ${money(p.completionReward??p.grant??0)} перечислена корпорации.`:'Награда не назначена.'}</div>`:''}
         ${canAdmin&&p.status==='pending'?`<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="reviewCityProject('${p.id}',true)">✅ Одобрить регистрацию</button><button class="btn btn-danger btn-sm" onclick="reviewCityProject('${p.id}',false)">Отклонить</button></div>`:''}
-        ${canAdmin&&p.status==='completion_submitted'?`<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="reviewCityProject('${p.id}',true)">✅ Подтвердить реализацию и начислить награду</button><button class="btn btn-danger btn-sm" onclick="reviewCityProject('${p.id}',false)">Вернуть на доработку</button></div>`:''}
+        ${canAdmin&&p.status==='completion_submitted'?`<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="reviewCityProject('${p.id}',true)">✅ Подтвердить реализацию и начислить награду</button><button class="btn btn-danger btn-sm" onclick="reviewCityProject('${p.id}',false)">Отправить на доработку</button></div>`:''}
         ${p.reviewComment?`<div style="font-size:12px;color:var(--warning);margin-top:8px;">Комментарий администрации: ${esc(p.reviewComment)}</div>`:''}
       </div>`;
     }).join(''):'<div class="empty">Проектов нет</div>'}
@@ -2463,44 +2473,100 @@ function reviewCityProject(id,approve){
   }else return;
   save(); renderApp();
 }
+function tenderApplicantCorporations(t){
+  return [...new Set([...(t.applications||[]),...(t.applicants||[]).map(a=>a.corpId)])]
+    .filter(id=>Object.hasOwn(DB.corporations,id));
+}
+function hasTenderInCycle(corpId,cycle){
+  return Object.values(DB.tenders).some(t=>!t.duplicateOf&&Number(t.cycle||0)===Number(cycle||0)&&
+    (t.assignedCorpId===corpId||t.winnerCorpId===corpId)&&['assigned','taken','submitted','done'].includes(t.status));
+}
 function pageTenders(){
   const manage=hasRole('tender_admin','superadmin');
   const tenders=Object.values(DB.tenders).filter(t=>!t.duplicateOf&&Number(t.cycle||0)<=DB.cycles.current).sort((a,b)=>b.cycle-a.cycle);
-  return '<div class="card"><h2>'+(manage?'Заявки на тендеры':'Тендеры')+'</h2>'+tenders.map(t=>{
-    const applicants=t.applicants||[];
-    const legacy=t.applications||[];
-    const closed=t.status==='done';
-    const applied=applicants.some(a=>a.playerId===state.user.id);
-    return `<article class="tender-card"><h3>${esc(t.title)} · ${money(t.amount)}</h3><p>${esc(t.task)}</p>
-      ${manage?`<p>Заявки: ${[...legacy.map(esc),...applicants.map(a=>esc(a.playerId)+' · '+esc(a.corpId))].join(', ')||'пока нет'}</p>`:''}
-      ${closed?'Назначен победитель · '+esc(DB.corporations[t.winnerCorpId]?.name||t.winnerCorpId):
-        manage?`
-          <label>Цена <input type="number" step="0.01" min="0.01" id="price-${t.id}" value="${Number(t.amount)}"></label>
-          <button onclick="manageTender('${t.id}',false)">Сохранить цену</button>
-          <select id="winner-${t.id}"><option value="">Выберите корпорацию</option>${Object.values(DB.corporations).map(c=>`<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.id)})</option>`).join('')}</select>
-          <button onclick="manageTender('${t.id}',true)">Назначить и выплатить</button>`:
-        applied?'Заявка подана':!DB.cycles.running||Number(t.cycle)!==DB.cycles.current?'Приём заявок закрыт':`<button onclick="applyTender('${t.id}')">Подать заявку</button>`}
+  const open=tenders.filter(t=>t.status==='open'&&(manage||(Number(t.cycle)===DB.cycles.current&&DB.cycles.running)));
+  const work=tenders.filter(t=>t.status!=='open'&&(manage||t.assignedCorpId===state.user.corpId||t.winnerCorpId===state.user.corpId));
+  const render=t=>{
+    const applicants=tenderApplicantCorporations(t);
+    const assigned=DB.corporations[t.assignedCorpId];
+    const canSubmit=hasRole('player','finance')&&assigned&&state.user.corpId===assigned.id&&['assigned','taken'].includes(t.status);
+    const status={open:'Открыт',assigned:t.returnedAt?'Доработать':'В работе',taken:'В работе',submitted:'На подтверждении',done:'Оплачен'}[t.status]||t.status;
+    return `<article class="tender-card${t.returnedAt?' tender-returned':''}"><h3>${esc(t.title)} · <span class="tender-reward">${money(t.amount)}</span></h3><div>Цикл ${Number(t.cycle)||0}</div><p>${esc(t.task)}</p>
+      <p class="tender-status">${esc(status)}${assigned?' · '+esc(assigned.name):''}</p>
+      ${manage?`<p>Заявки: ${applicants.map(id=>esc(DB.corporations[id].name)).join(', ')||'пока нет'}</p>`:''}
+      ${t.solution&&(manage||state.user.corpId===t.assignedCorpId)?`<p style="white-space:pre-wrap"><b>Отчёт:</b> ${esc(t.solution)}</p>`:''}
+      ${t.returnedAt&&t.returnComment&&(manage||canSubmit)?`<p style="white-space:pre-wrap"><b>Комментарий игротехника:</b> ${esc(t.returnComment)}</p>`:''}
+      ${manage&&t.status==='open'?`<div class="form-col">
+        <label>Цена <input type="number" step="0.01" min="0.01" id="price-${t.id}" value="${Number(t.amount)}"></label>
+        <button class="btn btn-bank" onclick="manageTender('${t.id}',false)">Сохранить цену</button>
+        <select id="winner-${t.id}"><option value="">Выберите корпорацию</option>${applicants.map(id=>DB.corporations[id]).map(c=>`<option value="${esc(c.id)}" ${hasTenderInCycle(c.id,t.cycle)?'disabled':''}>${esc(c.name)}${hasTenderInCycle(c.id,t.cycle)?' — уже есть тендер':''}</option>`).join('')}</select>
+        <button class="btn btn-bank" onclick="manageTender('${t.id}',true)">Назначить тендер</button></div>`:''}
+      ${canSubmit?`<div class="form-col"><label>Отчёт об исполнении<textarea class="tender-report" rows="9" id="tender-solution-${t.id}">${esc(t.solution||'')}</textarea></label>
+        <button class="btn btn-bank" onclick="submitTenderSolution('${t.id}')">Отчёт об исполнении — отправить</button></div>`:''}
+      ${manage&&t.status==='submitted'?`<div class="form-col"><label>Комментарий при возврате (необязательно)<textarea class="tender-review" maxlength="3000" id="tender-comment-${t.id}"></textarea></label><div class="form-row"><button class="btn btn-bank" onclick="reviewTender('${t.id}',true)">Подтвердить реализацию</button>
+        <button class="btn btn-danger" onclick="reviewTender('${t.id}',false)">Вернуть на доработку</button>`:''}
+      ${!manage&&t.status==='open'?(applicants.includes(state.user.corpId)?'Заявка от корпорации подана':
+        DB.cycles.running&&Number(t.cycle)===DB.cycles.current&&hasRole('player','finance')?`<button class="btn btn-bank" onclick="applyTender('${t.id}')">Подать заявку на участие</button>`:''):''}
       </article>`;
-  }).join('')+'</div>';
+  };
+  return '<div class="card tender-section"><div class="bank-hero"><h2 class="bank-hero-title">🏆 '+(manage?'Заявки на тендеры':'Тендеры')+'</h2><div class="bank-hero-sub">Цикл '+DB.cycles.current+'</div></div><h3>Открытые тендеры</h3>'+
+    (open.map(render).join('')||'<p>Открытых тендеров нет</p>')+'<h3>'+(manage?'Назначенные тендеры':'Тендеры моей корпорации')+'</h3>'+
+    (work.map(render).join('')||'<p>Назначенных тендеров пока нет</p>')+'</div>';
 }
 function applyTender(id){
   const t=DB.tenders[id],u=state.user;
-  if(!requireRole('player','finance')||!t||t.duplicateOf||!DB.cycles.running||Number(t.cycle)!==DB.cycles.current||t.status==='done'||!u.corpId)return;
+  if(!requireRole('player','finance')||!t||t.duplicateOf||t.status!=='open'||!DB.cycles.running||Number(t.cycle)!==DB.cycles.current||!Object.hasOwn(DB.corporations,u.corpId))return;
+  if(tenderApplicantCorporations(t).includes(u.corpId))return;
   t.applicants??=[];
-  if(!t.applicants.some(a=>a.playerId===u.id))t.applicants.push({playerId:u.id,corpId:u.corpId});
+  t.applicants.push({playerId:u.id,corpId:u.corpId});
   save();renderApp();
 }
-function manageTender(id,award){
+function manageTender(id,assign){
   if(!requireRole('tender_admin','superadmin'))return;
-  const t=DB.tenders[id]; if(!t||t.duplicateOf||Number(t.cycle||0)>DB.cycles.current||t.status==='done')return;
+  const t=DB.tenders[id];
+  if(!t||t.duplicateOf||Number(t.cycle||0)>DB.cycles.current||t.status!=='open')return;
   const price=Number(document.getElementById('price-'+id).value);
   if(!Number.isSafeInteger(Math.round(price*100))||price<=0||Math.abs(price*100-Math.round(price*100))>1e-6)return toast('Ошибка','Проверьте цену','danger');
-  if(award){
-    const winner=document.getElementById('winner-'+id).value;
-    if(!DB.corporations[winner]||!transfer('SYS',winner,price,'tender','Оплата тендера '+t.title))return toast('Ошибка','Выберите корпорацию','danger');
-    t.assignedCorpId=t.winnerCorpId=winner;t.status='done';
+  if(assign===true){
+    const corpId=document.getElementById('winner-'+id).value;
+    if(!tenderApplicantCorporations(t).includes(corpId))return toast('Ошибка','Выберите корпорацию из подавших заявку','danger');
+    if(hasTenderInCycle(corpId,t.cycle))return toast('Лимит цикла','Корпорации уже назначен тендер в этом цикле','warning');
+    t.assignedCorpId=corpId;
+    t.status='assigned';
   }
   t.amount=price;save();renderApp();
+}
+function submitTenderSolution(id){
+  const t=DB.tenders[id],u=state.user;
+  if(!requireRole('player','finance')||!t||t.duplicateOf||!u.corpId||u.corpId!==t.assignedCorpId||
+    !['assigned','taken'].includes(t.status)||Number(t.cycle||0)>DB.cycles.current)return;
+  const solution=(document.getElementById('tender-solution-'+id)?.value||'').trim();
+  if(!solution)return toast('Ошибка','Добавьте отчёт о реализации','danger');
+  t.solution=solution;
+  t.submittedBy=u.id;
+  t.submittedAt=Date.now();
+  t.status='submitted';
+  delete t.returnedAt;
+  delete t.returnComment;
+  save();renderApp();
+}
+function reviewTender(id,approve){
+  if(!requireRole('tender_admin','superadmin'))return;
+  const t=DB.tenders[id];
+  if(!t||t.duplicateOf||t.status!=='submitted'||Number(t.cycle||0)>DB.cycles.current)return;
+  if(approve===true){
+    if(!Object.hasOwn(DB.corporations,t.assignedCorpId)||!transfer('SYS',t.assignedCorpId,t.amount,'tender','Оплата тендера '+t.title)){
+      return toast('Ошибка','Не удалось начислить оплату корпорации','danger');
+    }
+    t.winnerCorpId=t.assignedCorpId;
+    t.status='done';
+  } else if(approve===false){
+    t.status='assigned';
+    t.returnedAt=Date.now();
+    t.returnComment=(document.getElementById('tender-comment-'+id)?.value||'').trim().slice(0,3000);
+    addNotification('Отчёт по тендеру отправлен на доработку',t.title,'warning',DB.users[t.submittedBy]?.id||t.assignedCorpId);
+  } else return;
+  save();renderApp();
 }
 function pageCareer(){
   const u = state.user;
@@ -3076,6 +3142,13 @@ function pageBank(){
     </div>
   </div>`;
 }
+function checkDirectTransferLimit(user,from,amount){
+  if(amount<=15000||user.role==='bank_admin'||(
+    Object.hasOwn(DB.services,from)&&['superadmin','service','administration_admin','citybuild_admin',
+      'career_head','career_admin','media_admin','science_admin','shop_admin','inspector','investor_admin'].includes(user.role)))return true;
+  toast('Лимит перевода','Переводы свыше 15 000 ₽ доступны банку и службам','warning');
+  return false;
+}
 function playerBankTransfer(){
   if(!requireRole('player')) return;
   const from=state.user;
@@ -3084,6 +3157,7 @@ function playerBankTransfer(){
   const amount=Number(document.getElementById('playerBankAmount')?.value);
   const purpose=(document.getElementById('playerBankPurpose')?.value||'').trim();
   if(!to||to.role!=='player'||to.id===from.id||!Number.isFinite(amount)||amount<=0||!purpose) return toast('Ошибка','Выберите другого игрока, укажите положительную сумму и комментарий','danger');
+  if(!checkDirectTransferLimit(from,from.id,amount))return;
   if(!transfer(from.id,to.id,amount,'player_bank_transfer','Перевод игроку '+to.name+': '+purpose)) return toast('Недостаточно средств','На вашем личном счёте недостаточно денег для перевода','danger');
   addNotification('Перевод отправлен',`${money(amount)} отправлено игроку ${to.name}`,'success');
   addNotification('Поступление от игрока',`${money(amount)} от игрока ${from.name}: ${purpose}`,'success');
@@ -3254,6 +3328,7 @@ function performBankTransfer(){
   const from=document.getElementById('bankSource')?.value;
   if(!from||from!=='s_bank' && !DB.corporations[from] && !['player','finance','investor'].includes(DB.users[from]?.role)) return toast('Ошибка','Недоступный счёт списания','danger');
   if(!to||from===to||(!DB.corporations[to]&&!DB.services[to]&&!['player','finance','investor'].includes(DB.users[to]?.role))||!Number.isFinite(amount)||amount<=0||!purpose) return toast('Ошибка','Выберите получателя, укажите сумму и назначение','danger');
+  if(!checkDirectTransferLimit(state.user,from,amount))return;
   if(!transfer(from,to,amount,'bank_transfer','Банковский перевод: '+purpose)) return toast('Ошибка','На счёте списания недостаточно средств','danger');
   addNotification('Банковский перевод',`${from} → ${to} · ${money(amount)} · ${purpose}`,'success',to);
   toast('Перевод выполнен',`Получатель: ${to} · ${money(amount)}`,'success'); save(); renderApp();
@@ -3318,10 +3393,11 @@ function pageMedia(){
       <div id="mediaCurrentPrice" class="info-banner">Стоимость: ${money(priceEntries[0]?.price||0)}</div>
       <input id="mediaTitle" placeholder="Заголовок публикации"><input id="mediaSubtitle" placeholder="Подзаголовок / краткое описание (необязательно)">
       <textarea id="mediaText" placeholder="Полный текст публикации"></textarea><input id="mediaLink" placeholder="Ссылка или дополнительные материалы (необязательно)"><input id="mediaPublishDate" type="text" placeholder="Желаемая дата публикации (необязательно)">
+      ${location.protocol!=='file:'?'<label>Файл (необязательно, до 2 МБ)<input type="file" id="mediaAttachment"></label>':''}
       <button class="btn btn-primary" onclick="submitMediaRequest()">Отправить заявку и оплатить</button>
     </div></div>
     <h3>Мои заявки (${myRequests.length})</h3>
-    ${myRequests.length?myRequests.map(r=>`<div class="list-item" style="flex-direction:column;align-items:flex-start;"><div style="width:100%;"><b>${esc(r.title)}</b> <span class="badge badge-${r.status==='approved'?'done':r.status==='rejected'?'danger':'pending'}">${STATUS_RU[r.status]||r.status}</span><div style="font-size:12px;color:var(--muted);">${MEDIA_PUBLICATION_TYPES.find(t=>t.id===r.type)?.label||'Публикация'} · ${money(r.price||0)} · ${new Date(r.createdAt).toLocaleString('ru-RU')}</div>${r.subtitle?`<div style="margin-top:6px;">${esc(r.subtitle)}</div>`:''}<div style="margin-top:8px;white-space:pre-wrap;">${esc(r.text)}</div>${r.link?`<div style="margin-top:6px;">Материалы: ${esc(r.link)}</div>`:''}${r.publishDate?`<div style="font-size:12px;color:var(--muted);">Желаемая дата: ${esc(r.publishDate)}</div>`:''}</div></div>`).join(''):'<div class="empty">Заявок нет</div>'}
+    ${myRequests.length?myRequests.map(r=>`<div class="list-item" style="flex-direction:column;align-items:flex-start;"><div style="width:100%;"><b>${esc(r.title)}</b> <span class="badge badge-${r.status==='approved'?'done':r.status==='rejected'?'danger':'pending'}">${STATUS_RU[r.status]||r.status}</span><div style="font-size:12px;color:var(--muted);">${MEDIA_PUBLICATION_TYPES.find(t=>t.id===r.type)?.label||'Публикация'} · ${money(r.price||0)} · ${new Date(r.createdAt).toLocaleString('ru-RU')}</div>${r.subtitle?`<div style="margin-top:6px;">${esc(r.subtitle)}</div>`:''}<div style="margin-top:8px;white-space:pre-wrap;">${esc(r.text)}</div>${r.link?`<div style="margin-top:6px;">Материалы: ${esc(r.link)}</div>`:''}${mediaAttachmentLink(r)}${r.publishDate?`<div style="font-size:12px;color:var(--muted);">Желаемая дата: ${esc(r.publishDate)}</div>`:''}</div></div>`).join(''):'<div class="empty">Заявок нет</div>'}
   </div>`;
 }
 function updateMediaPricePreview(){
@@ -3348,7 +3424,12 @@ function submitMediaRequest(){
   }
   const id='med'+(DB.seq.media++);
   DB.mediaRequests[id]={id,ownerId:u.id,title,subtitle,text,link,publishDate,type,price,status:'pending',createdAt:Date.now(),paid:price>0,paymentStatus:price>0?'paid':'free',paymentTxId,paidAt:price>0?Date.now():null};
+  const attachmentValue=document.getElementById('validatedMediaAttachment')?.value;
+  if(attachmentValue) DB.mediaRequests[id].attachment=JSON.parse(attachmentValue);
   addNotification('Заявка в медиа',`Новая заявка от ${u.name}: ${title}`,'info'); save(); renderApp();
+}
+function mediaAttachmentLink(r){
+  return r.attachment ? `<div><a href="/api/media-attachment/${encodeURIComponent(r.id)}" download>Скачать файл: ${esc(r.attachment.name)}</a></div>` : '';
 }
 function renderMediaRequestDetails(r){
   const type=MEDIA_PUBLICATION_TYPES.find(t=>t.id===r.type)?.label||r.type||'Публикация';
@@ -3357,6 +3438,7 @@ function renderMediaRequestDetails(r){
     ${r.subtitle?`<div style="margin-top:8px;"><b>Подзаголовок:</b> ${esc(r.subtitle)}</div>`:''}
     <div style="margin-top:8px;padding:12px;background:var(--bg);border-radius:10px;white-space:pre-wrap;">${esc(r.text||'')}</div>
     ${r.link?`<div style="margin-top:8px;overflow-wrap:anywhere;"><b>Материалы:</b> ${esc(r.link)}</div>`:''}
+    ${mediaAttachmentLink(r)}
     ${r.publishDate?`<div style="margin-top:6px;"><b>Желаемая дата:</b> ${esc(r.publishDate)}</div>`:''}
     ${r.paid?`<div style="margin-top:6px;font-size:12px;color:var(--success);">Оплата получена Медиаслужбой · ${money(r.price||0)} · операция ${esc(r.paymentTxId||'зафиксирована')}</div>`:r.paymentStatus==='free'?'<div style="margin-top:6px;font-size:12px;color:var(--muted);">Публикация без оплаты</div>':''}
   </div>`;
@@ -3522,6 +3604,7 @@ function doPlayerTransfer(){
   if(!canMakeTransfer(state.user,from,to))return toast('Перевод недоступен','Проверьте счёт списания и получателя','danger');
   if (!amt || amt <= 0) return toast('Ошибка','Введите сумму','danger');
   if(!Number.isSafeInteger(Math.round(amt*100))||Math.abs(amt*100-Math.round(amt*100))>1e-6)return toast('Ошибка','Введите сумму до копеек','danger');
+  if(!checkDirectTransferLimit(state.user,from,amt))return;
   if (!transfer(from, to, amt, state.user.role==='bank_admin'?'bank_transfer':'transfer', desc)) return toast('Ошибка','Недостаточно средств','danger');
   DB.transactions[0].operatorId=state.user.id;
   save();toast('Готово','Перевод выполнен','success'); renderApp();
@@ -4112,6 +4195,7 @@ function pageSettings(){
     <div class="form-row"><input id="setInvestorAllowance" type="number" min="0" value="${s.investorCycleAllowance}" placeholder="Начисление инвесторам за цикл, ₽"></div>
     <div class="form-row"><button class="btn btn-primary" onclick="saveSettings()">💾 Сохранить все настройки</button><button class="btn btn-outline" onclick="exportGame()">📥 Экспорт резервной копии</button><button class="btn btn-outline" onclick="openModal('Управление партией',pageCoordination())">🎯 Управление партией</button></div>
     <h3 style="margin-top:26px;">Сброс аккаунтов игроков</h3><div class="warn-banner">После двух подтверждений будут удалены аккаунты игроков. Служебные кабинеты и история партии сохраняются.</div><button class="btn btn-danger btn-lg" onclick="resetGame()">🗑 Удалить аккаунты игроков</button>
+    ${location.protocol==='file:'?'':`<h3 style="margin-top:26px;">Новая партия</h3><div class="warn-banner">Полный сброс вернёт циклы, балансы, карту и магазин к начальному состоянию и удалит аккаунты игроков. Доступы организаторов сохранятся.</div><button class="btn btn-danger btn-lg" onclick="resetGame(true)">Начать новую партию</button>`}
   </div>`;
 }
 function saveSettings(){

@@ -107,7 +107,8 @@ function confirmation(name,id,fields,approve) {
     case 'issueFine': return 'Оштрафовать '+label('fineTarget')+' на '+money(value('fineAmount'))+'? Баланс может стать отрицательным.';
     case 'approveLoan': return approve && 'Выдать кредит '+money(DB.loans[id]?.amount)+' клиенту '+DB.loans[id]?.userId+'?';
     case 'closeLoan': return 'Списать '+money(DB.loans[id]?.remaining)+' со счёта '+DB.loans[id]?.userId+' для погашения кредита?';
-    case 'manageTender': return approve && 'Назначить победителя '+label('winner-'+id)+' и выплатить '+money(value('price-'+id))+'?';
+    case 'manageTender': return approve && 'Назначить тендер корпорации '+label('winner-'+id)+'?';
+    case 'reviewTender': return approve && 'Подтвердить реализацию и начислить '+money(DB.tenders[id]?.amount)+' корпорации '+DB.corporations[DB.tenders[id]?.assignedCorpId]?.name+'?';
     case 'handleOffer': {
       const corp = DB.users[DB.offers[id]?.fromId]?.corpId;
       return approve && corp && corp!==state.user.corpId && 'Принять оффер и перейти в корпорацию «'+DB.corporations[corp]?.name+'»?';
@@ -144,6 +145,17 @@ async function sendAction(name,args) {
     }
     const message = confirmation(name,args[0],data.fields,args[1]);
     if (message && !confirm(message)) return;
+    const file = name==='submitMediaRequest' && document.getElementById('mediaAttachment')?.files?.[0];
+    if(file){
+      if(!file.size||file.size>2*1024*1024)return toast('Проверьте файл','Выберите непустой файл размером до 2 МБ','warning');
+      const reader = new FileReader();
+      const encoded = await new Promise((resolve,reject)=>{
+        reader.onload=()=>resolve(reader.result);
+        reader.onerror=()=>reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      data.attachment={name:file.name,data:encoded.slice(encoded.indexOf(',')+1)};
+    }
     let remote = await submitAction(data);
     if (remote.question) {
       const {type,message} = remote.question;
@@ -226,6 +238,7 @@ async function connectGame(actions) {
   for (const name of actions) window[name] = (...args) => sendAction(name,args);
   document.addEventListener('input',event => {
     const field = event.target;
+    if(field.id==='mediaAttachment'){field.dataset.bptEdited=String(field.files.length>0);return;}
     if (!field.matches('input,textarea,select') || field.matches('[type=file],[type=search],[oninput],[onchange]')) return;
     const original = field.tagName==='SELECT'
       ? ([...field.options].find(o=>o.defaultSelected) || field.options[0])?.value : field.defaultValue;
@@ -271,11 +284,12 @@ async function connectGame(actions) {
     clearInterval(state.timer);
     state.timer = setInterval(updateTimerDisplay,1000);
   };
-  executeFullGameReset = () => {
+  executeFullGameReset = (full=false) => {
     const phrase = document.getElementById('resetDataPhrase')?.value.trim();
-    if (phrase !== 'УДАЛИТЬ ИГРОКОВ') return toast('Подтверждение не совпадает','Введите фразу «УДАЛИТЬ ИГРОКОВ» без изменений','danger');
+    const expected=full?'НАЧАТЬ НОВУЮ ПАРТИЮ':'УДАЛИТЬ ИГРОКОВ';
+    if (phrase!==expected) return toast('Подтверждение не совпадает','Введите фразу «'+expected+'» без изменений','danger');
     return gameTask(async () => {
-      applyGame(await gameRequest('reset',{phrase,revision:gameRevision}),true);
+      applyGame(await gameRequest('reset',{phrase,full,revision:gameRevision}),true);
       closeModal();
       renderOnline();
     });

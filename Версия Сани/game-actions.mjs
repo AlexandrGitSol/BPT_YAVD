@@ -1,6 +1,6 @@
 export const actions = `
 startCycle endCycle setUserProfession addUser deleteUser registerCityProject toggleProjectStage
-submitProjectForReview reviewCityProject applyTender manageTender submitOffer
+submitProjectForReview reviewCityProject applyTender manageTender submitTenderSolution reviewTender submitOffer
 handleOffer toggleOfferTask submitOfferCompletion reviewOfferCompletion takeJob submitJob
 requestInterview reviewInterview updateShopItemPrice adminAddShopItem deleteShopItem buyBuilding
 buyProduct placeBuildingOnTile requestBuildingMove reviewBuildingMoveApplication playerBankTransfer
@@ -56,12 +56,6 @@ export function authorize(name, args, fields, view) {
     case 'buyBuilding':
     case 'buyProduct':
       return ['player','finance'].includes(u.role);
-    case 'approveTender':
-      return ['superadmin','service','citybuild_admin','administration_admin'].includes(u.role);
-    case 'submitTenderSolution': {
-      const t = DB.tenders[args[0]];
-      return t?.status === 'taken' && t.assignedCorpId === (u.corpId || u.id);
-    }
     case 'doPlayerTransfer':
       return canMakeTransfer(u,fields.fromAccount?.value,fields.toAccount?.value);
     case 'requestLoan':

@@ -51,7 +51,7 @@ test('tender pays the corporation exactly once, and stays submitted on failure',
   const db = initial();
   const corp = Object.keys(db.corporations)[0];
   db.tenders.test = {id:'test',status:'submitted',assignedCorpId:corp,amount:500,title:'Проект'};
-  const approve = data=>act(data,'manageTender',['test',true],{'price-test':'500','winner-test':data.tenders.test.assignedCorpId});
+  const approve = data=>act(data,'reviewTender',['test',true]);
   const paid = approve(db);
   assert.equal(paid.corporations[corp].balance,db.corporations[corp].balance+500);
   assert.equal(paid.tenders.test.status,'done');
@@ -103,18 +103,42 @@ test('mayor replies to the author and pays from the municipal budget',()=>{
   assert.equal(db.services.s1.balance,before-11.25);
 });
 
-test('two players apply before the tender operator updates price and awards once',()=>{
+test('assignment and submission do not pay until a tender operator approves',()=>{
   let db=initial();
   db.cycles.current=1;db.cycles.running=true;
   db.tenders.t={id:'t',cycle:1,title:'Проект',status:'open',amount:200,applications:[]};
+  db.users.PLAYER1.corpId='c2';
+  db.users['C1-P03'].corpId='c2';
+  db.tenders.second={id:'second',cycle:1,title:'Второй проект',status:'open',amount:200,applications:[]};
   for(const id of ['PLAYER1','C1-P03','PLAYER1'])db=act(db,'applyTender',['t'],{},id);
-  assert.equal(db.tenders.t.applicants.length,2);
+  db=act(db,'applyTender',['second'],{},'PLAYER1');
+  assert.equal(db.tenders.t.applicants.length,1);
+  assert.equal(db.tenders.second.applicants.length,1);
+  assert.deepEqual(act(db,'manageTender',['second',true],{'price-second':'200','winner-second':'c3'},'TENDER_ADMIN'),db);
   db=act(db,'manageTender',['t',false],{'price-t':'450'},'TENDER_ADMIN');
   assert.equal(db.tenders.t.amount,450);
   assert.equal(db.tenders.t.status,'open');
   const before=db.corporations.c2.balance;
-  db=act(db,'manageTender',['t',true],{'price-t':'450','winner-t':'c2'},'TENDER_ADMIN');
-  assert.equal(db.corporations.c2.balance,before+450);
+  const assigned=act(db,'manageTender',['t',true],{'price-t':'450','winner-t':'c2'},'TENDER_ADMIN');
+  assert.equal(assigned.tenders.t.status,'assigned');
+  assert.equal(assigned.corporations.c2.balance,before);
+  assert.deepEqual(act(assigned,'manageTender',['second',true],{'price-second':'200','winner-second':'c2'},'TENDER_ADMIN'),assigned);
+  assert.deepEqual(act(assigned,'reviewTender',['t',true],{},'TENDER_ADMIN'),assigned);
+  const fields={'tender-solution-t':'Отчёт о реализации'};
+  assigned.users.PLAYER1.corpId='c1';
+  assigned.users['C1-P03'].corpId='c2';
+  assert.deepEqual(act(assigned,'submitTenderSolution',['t'],fields,'PLAYER1'),assigned);
+  const submitted=act(assigned,'submitTenderSolution',['t'],fields,'C1-P03');
+  assert.equal(submitted.tenders.t.status,'submitted');
+  assert.equal(submitted.corporations.c2.balance,before);
+  const returned=act(submitted,'reviewTender',['t',false],{'tender-comment-t':'Уточните результат'},'TENDER_ADMIN');
+  assert.equal(returned.tenders.t.status,'assigned');
+  assert.ok(returned.tenders.t.returnedAt);
+  assert.equal(returned.tenders.t.returnComment,'Уточните результат');
+  assert.equal(returned.corporations.c2.balance,before);
+  const corrected=act(returned,'submitTenderSolution',['t'],{'tender-solution-t':'Исправленный отчёт'},'C1-P03');
+  const paid=act(corrected,'reviewTender',['t',true],{},'TENDER_ADMIN');
+  assert.equal(paid.corporations.c2.balance,before+450);
 });
 
 test('purchase, placement and approved patent affect the selected building at settlement',()=>{
@@ -171,4 +195,21 @@ test('new party has one staff account per role and keeps those accounts through 
   const restored=game(JSON.stringify(db));restored.migrate();
   assert.equal(Object.keys(restored.snapshot().users).length,16);
   assert.notEqual(createRegisteredPlayer(db,player.name,'again').id,player.id);
+});
+
+test('direct transfer ceiling does not apply to a media order',()=>{
+  let db=initial();
+  db.users.PLAYER1.balance=70000;
+  const playerTransfer=amount=>act(db,'playerBankTransfer',[],{
+    playerBankRecipient:'C1-P03',playerBankAmount:amount,playerBankPurpose:'Оплата'
+  },'PLAYER1');
+  assert.equal(playerTransfer('15000').users.PLAYER1.balance,55000);
+  assert.deepEqual(playerTransfer('15000.01'),db);
+  const bank=act(db,'performBankTransfer',[],{
+    bankSource:'s_bank',bankRecipient:'C1-P03',bankTransferAmount:'15000.01',bankTransferPurpose:'Перевод'
+  },'BANK_ADMIN');
+  assert.equal(bank.users['C1-P03'].balance,15000.01);
+  db.settings.mediaPrices.news=16000;
+  db=act(db,'submitMediaRequest',[],{mediaTitle:'Публикация',mediaText:'Текст',mediaType:'news'},'PLAYER1');
+  assert.equal(db.users.PLAYER1.balance,54000);
 });

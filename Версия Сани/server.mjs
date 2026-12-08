@@ -17,7 +17,8 @@ function reset(previous) {
   const instance = game();
   instance.seed();
   const next = instance.snapshot();
-  provision(next, previous);
+  const matching=Object.fromEntries(Object.entries(previous||{}).filter(([id,user])=>user.role===next.users[id]?.role));
+  provision(next, matching);
   return next;
 }
 function organizerFile(next) {
@@ -78,6 +79,22 @@ async function commit(next,archive=false,id,result) {
 const sessions = new Map();
 const attempts = new Map();
 const maxBody = 16 * 1024 * 1024;
+const maxMediaFile = 2 * 1024 * 1024;
+const maxMediaStorage = 8 * 1024 * 1024;
+const maxActionBody = Math.ceil(maxMediaFile/3)*4 + 256*1024;
+
+function mediaFile(value) {
+  if(typeof value?.name!=='string'||typeof value?.data!=='string'||
+    value.data.length>Math.ceil(maxMediaFile/3)*4)return null;
+  const name=value.name.replace(/[\x00-\x1f\x7f/\\]/g,'_').trim().slice(0,160);
+  const bytes=Buffer.from(value.data,'base64');
+  if(!name||!bytes.length||bytes.length>maxMediaFile||bytes.toString('base64')!==value.data)return null;
+  return {name,data:value.data,size:bytes.length};
+}
+
+function canReadMediaFile(request,user) {
+  return request.ownerId===user.id||['superadmin','media_admin'].includes(user.role);
+}
 function send(res, status, data, type = 'application/json; charset=utf-8') {
   const payload = type.startsWith('application/json') ? JSON.stringify(data) : data;
   const compress = payload.length>2048 && /(?:^|,)\s*gzip\s*(?:,|$)/i.test(res.req.headers['accept-encoding'] || '');
@@ -113,6 +130,11 @@ function publicState(session, since, actor) {
       return [id,publicUser];
     }));
   }
+  if(state.mediaRequests)state.mediaRequests=Object.fromEntries(Object.entries(state.mediaRequests).map(([id,request])=>{
+    const {attachment,...rest}=request;
+    if(attachment&&canReadMediaFile(request,u))rest.attachment={name:attachment.name,size:attachment.size};
+    return [id,rest];
+  }));
   if(state.mayorAppeals && !['superadmin','administration_admin'].includes(u.role)) state.mayorAppeals=state.mayorAppeals.filter(a=>a.fromId===userId);
   if (state.notifications) state.notifications = state.notifications.filter(n=>n.userId ? [u.id,u.corpId,u.serviceId].includes(n.userId) : !['Поступление из банка','Начисление инвестору'].includes(n.title));
   if (['player','finance'].includes(u.role)) {
@@ -180,7 +202,7 @@ const server = createServer(async (req,res) => {
     if (req.method === 'GET' && path === '/health') return send(res,200,{ok:true});
     const post = req.method === 'POST';
     if (post && req.headers['sec-fetch-site'] === 'cross-site') return send(res,403,{error:'Доступ запрещён'});
-    const input = post ? await body(req, path === '/api/import' ? maxBody : undefined) : {};
+    const input = post ? await body(req, path === '/api/import' ? maxBody : path === '/api/action' ? maxActionBody : undefined) : {};
     if (post) return await serialize(()=>handle(req,res,url,path,post,input));
     return await handle(req,res,url,path,post,input);
   } catch (error) {
@@ -236,6 +258,17 @@ async function handle(req,res,url,path,post,input) {
     if (!identity || session.until < Date.now()) return send(res,401,{error:'Войдите в игру'});
     if (session.target && (!Object.hasOwn(current.users,session.target) || identity.role !== 'superadmin')) session.target = null;
     const admin = identity.role === 'superadmin' && !session.target;
+    if(req.method==='GET'&&path.startsWith('/api/media-attachment/')){
+      const id=path.slice('/api/media-attachment/'.length);
+      const entry=Object.hasOwn(current.mediaRequests,id)&&current.mediaRequests[id];
+      const user=current.users[session.target||session.id];
+      const file=entry&&canReadMediaFile(entry,user)&&mediaFile(entry.attachment);
+      if(!file)return send(res,404,{error:'Файл не найден'});
+      const disposition=encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16));
+      res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+disposition);
+      res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
+      return send(res,200,Buffer.from(file.data,'base64'),'application/octet-stream');
+    }
     if (post && path === '/api/logout') {
       sessions.delete(token);
       setCookie(req,res,'',0);
@@ -278,10 +311,20 @@ async function handle(req,res,url,path,post,input) {
       !(sections.get('cycles')>input.revision);
     if (input.revision !== row.revision && !transfer) return send(res,409,{error:'Партия обновилась. Проверьте данные и повторите действие.',state:publicState(session)});
     if (path === '/api/reset') {
-      if (input.phrase !== 'УДАЛИТЬ ИГРОКОВ') return send(res,400,{error:'Введите фразу подтверждения'});
-      const next=structuredClone(current);
-      removePlayerAccounts(next);
+      const full=input.full===true;
+      if (input.phrase !== (full?'НАЧАТЬ НОВУЮ ПАРТИЮ':'УДАЛИТЬ ИГРОКОВ')) return send(res,400,{error:'Введите фразу подтверждения'});
+      const next=full?reset(current.users):structuredClone(current);
+      if(full){
+        for(const user of Object.values(current.users)){
+          if(user.role==='player')continue;
+          const previous=next.users[user.id];
+          const {id,name,role,password,serviceId}=user;
+          next.users[id]={balance:0,inventory:{buildings:[],products:[]},achievements:[],activeLoans:[],
+            ...(previous?.role===role?previous:{}),id,name,role,password,serviceId:serviceId||null};
+        }
+      } else removePlayerAccounts(next);
       await commit(next,true);
+      if(full)organizerFile(next);
       for(const [key,entry] of sessions){
         if(!Object.hasOwn(next.users,entry.id))sessions.delete(key);
         else if(entry.target&&!Object.hasOwn(next.users,entry.target))entry.target=null;
@@ -308,6 +351,14 @@ async function handle(req,res,url,path,post,input) {
       !fields || typeof fields !== 'object' || Array.isArray(fields) ||
       Object.values(fields).some(field => typeof field?.value !== 'string' || typeof field.checked !== 'boolean')) {
       return send(res,400,{error:'Некорректное действие'});
+    }
+    delete fields.validatedMediaAttachment;
+    if(name==='submitMediaRequest'&&input.attachment!==undefined){
+      const file=mediaFile(input.attachment);
+      if(!file)return send(res,400,{error:'Файл должен быть непустым и размером до 2 МБ'});
+      const stored=Object.values(current.mediaRequests).reduce((total,request)=>total+(request.attachment?.data?.length||0),0);
+      if(stored+file.data.length>maxMediaStorage)return send(res,413,{error:'Хранилище вложений Медиа заполнено'});
+      fields.validatedMediaAttachment={value:JSON.stringify(file),checked:false};
     }
     const instance = game(row.snapshot,{name,args,fields,view,answer,userId:session.target || session.id});
     const result = instance.run();
