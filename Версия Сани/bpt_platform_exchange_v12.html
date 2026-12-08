@@ -633,6 +633,7 @@ body:has(.modal-backdrop) { overflow:hidden }
 @media (max-height:500px) {
   #notifArea { top:8px; bottom:auto; max-height:40dvh; overflow-y:auto }
 }
+#notifArea{top:max(12px,env(safe-area-inset-top));bottom:auto;left:auto;right:12px;max-width:min(360px,calc(100vw - 24px));z-index:10000}
 </style>
 </head>
 <body>
@@ -855,7 +856,7 @@ const ROLE_RU = {
   service:'Игротехник', inspector:'Инспектор', career_head:'Рук. карьеры',
   career_admin:'Админ карьеры', investor:'Инвестор', investor_admin:'Админ инвесторов',
   media_admin:'Админ медиа', science_admin:'Админ науки', administration_admin:'Админ администрации',
-  citybuild_admin:'Админ Деп. Градстрой', smm:'SMM', shop_admin:'Админ магазина', bank_admin:'Админ банка'
+  citybuild_admin:'Админ Деп. Градстрой', smm:'SMM', shop_admin:'Админ магазина', tender_admin:'Игротехник тендеров',bank_admin:'Админ банка'
 };
 
 // Отдельные демонстрационные учётные записи служб. Для реального запуска
@@ -863,6 +864,7 @@ const ROLE_RU = {
 const SERVICE_ADMIN_ACCOUNTS = [
   {id:'BANK_ADMIN', password:'BptBank#2026', name:'Администратор Банка', role:'bank_admin', serviceId:'s_bank'},
   {id:'INSPECTOR_ADMIN', password:'BptInspect#2026', name:'Инспектор-проверяющий', role:'inspector', serviceId:'s6'},
+  {id:'TENDER_ADMIN',password:'TENDER_ADMIN',name:'Игротехник тендеров',role:'tender_admin',serviceId:null},
   {id:'SHOP_ADMIN', password:'BptShop#2026', name:'Администратор Магазина', role:'shop_admin', serviceId:'s_shop'},
   {id:'MEDIA_ADMIN', password:'BptMedia#2026', name:'Администратор Медиа', role:'media_admin', serviceId:'s4'},
   {id:'SCIENCE_ADMIN', password:'BptScience#2026', name:'Администратор Науки', role:'science_admin', serviceId:'s_science'},
@@ -881,40 +883,17 @@ function ensureServiceAdminAccounts(){
     if (!DB.services[id]) DB.services[id] = {id,name,balance};
   });
   SERVICE_ADMIN_ACCOUNTS.forEach(a=>{
-    const existing = DB.users[a.id] || {};
+    if(DB.users[a.id])return;
     DB.users[a.id] = {
-      id:a.id, password:existing.password || a.password, name:a.name, role:a.role,
-      corpId:null, serviceId:a.serviceId, balance:existing.balance ?? 100000,
-      profession:null, level:null, achievements:existing.achievements || [],
-      inventory:existing.inventory || {buildings:[],products:[]},
-      activeLoans:existing.activeLoans || [], points:existing.points || 0
+      id:a.id, password:a.password, name:a.name, role:a.role,
+      corpId:null, serviceId:a.serviceId, balance:100000,
+      profession:null, level:null, achievements:[],
+      inventory:{buildings:[],products:[]},
+      activeLoans:[], points:0
     };
   });
 }
-function ensureInvestorAccounts(resetStartingBalances=false){
-  // Ten independent investor logins. Password initially matches the unique ID.
-  const names=['Инвестор 1','Инвестор 2','Инвестор 3','Инвестор 4','Инвестор 5','Инвестор 6','Инвестор 7','Инвестор 8','Инвестор 9','Инвестор 10'];
-  for(let i=1;i<=10;i++){
-    const id='INVESTOR'+i, existing=DB.users[id]||{};
-    DB.users[id]={
-      ...existing,id,password:existing.password||id,name:existing.name||names[i-1],role:'investor',
-      corpId:null,serviceId:null,
-      balance:existing.balance===undefined?0:Number(existing.balance)||0,
-      profession:null,level:null,achievements:existing.achievements||[],
-      inventory:existing.inventory||{buildings:[],products:[]},
-      activeLoans:existing.activeLoans||[],points:existing.points||0,
-      investments:Array.isArray(existing.investments)?existing.investments:[]
-    };
-  }
-  // One-time migration to the requested starting balance; preserve portfolios/history.
-  if(resetStartingBalances && !DB.investorZeroStartMigrationDone){
-    for(let i=1;i<=10;i++){
-      const u=DB.users['INVESTOR'+i];
-      if(u){u.balance=0;u.investorPaidCycle=Number(DB.cycles?.current)||0;}
-    }
-    DB.investorZeroStartMigrationDone=true;
-  }
-}
+
 
 function hasRole(...roles){ return !!state.user && roles.includes(state.user.role); }
 function requireRole(...roles){
@@ -924,14 +903,14 @@ function requireRole(...roles){
 }
 function roleHomePage(role){
   return ({bank_admin:'bank_dashboard',shop_admin:'shop_control',media_admin:'media_dashboard',
-    science_admin:'science_admin',career_admin:'career_dashboard',career_head:'interviews',administration_admin:'administration_dashboard',
+    tender_admin:'tenders',science_admin:'science_admin',career_admin:'career_dashboard',career_head:'interviews',administration_admin:'administration_dashboard',
     citybuild_admin:'citybuild_dashboard',investor_admin:'investor_admin'})[role] || 'dashboard';
 }
 const LEVEL_RU = {junior:'Младший',middle:'Средний',senior:'Старший'};
 const LEVEL_ACC_RU = {junior:'младшего',middle:'среднего',senior:'старшего'};
 const SIZE_RU = {large:'Крупный',medium:'Средний',small:'Малый'};
 const STATUS_RU = {
-  open:'Открыт', done:'Завершён', pending:'На рассмотрении', approved:'Одобрен',
+  cancelled:'Отменён', open:'Открыт', done:'Завершён', pending:'На рассмотрении', approved:'Одобрен',
   rejected:'Отклонён', paid:'Возвращён', passed:'Пройдено', failed:'Не пройдено',
   active:'Активен', available:'Доступно', taken:'В работе', submitted:'Сдан на проверку',
   accepted:'Принят', in_progress:'В работе', closed_pending:'На проверке',
@@ -990,7 +969,7 @@ function migrate(){
   ['tx','proj','tend','media','job','ach','bld','loan','interv','offer','patent','shopapp','placapp','mayorapp','fine','exchange','move'].forEach(k => { if (!DB.seq[k]) DB.seq[k] = 1; });
   if (!DB.services['s_bank']) DB.services['s_bank'] = {id:'s_bank', name:'Банк', balance:10000000};
   ensureServiceAdminAccounts();
-  ensureInvestorAccounts(true);
+
   if (!DB.settings.loanTerms) DB.settings.loanTerms = [1,2,3,4,5];
   if (!DB.settings.mediaPrices) DB.settings.mediaPrices = {...DEFAULT_MEDIA_PRICES};
   else Object.keys(DEFAULT_MEDIA_PRICES).forEach(k=>{ if(DB.settings.mediaPrices[k]===undefined) DB.settings.mediaPrices[k]=DEFAULT_MEDIA_PRICES[k]; });
@@ -999,12 +978,6 @@ function migrate(){
   if(!DB.settings.careerRewards)DB.settings.careerRewards={junior:500,middle:15000,senior:30000};
   else Object.entries({junior:500,middle:15000,senior:30000}).forEach(([k,v])=>{if(DB.settings.careerRewards[k]===undefined)DB.settings.careerRewards[k]=v;});
   if(DB.cycles.durationSec===undefined)DB.cycles.durationSec=600; if(DB.cycles.total===undefined)DB.cycles.total=10;
-  if (!DB.users['SHOP1']){
-    DB.users['SHOP1'] = {id:'SHOP1', password:'SHOP1', name:'Админ Магазина', role:'shop_admin', corpId:null, serviceId:null, balance:1000000, profession:null, level:null, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
-  }
-  if (!DB.users['БАНК']){
-    DB.users['БАНК'] = {id:'БАНК', password:'БАНК', name:'Администратор Банка', role:'bank_admin', corpId:null, serviceId:'s_bank', balance:1000000, profession:null, level:null, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
-  }
   Object.values(DB.tenders).forEach(t => {
     if (!t.applications) t.applications = [];
     if (t.assignedCorpId === undefined) t.assignedCorpId = null;
@@ -1068,6 +1041,7 @@ function migrate(){
     ['junior','middle','senior'].forEach(level=>{ if(!Number.isFinite(Number(u.careerProgress[level]))) u.careerProgress[level]=0; });
     if(!Number.isFinite(Number(u.careerProgress.lastTaskCycle))) u.careerProgress.lastTaskCycle=0;
   });
+  for(const u of Object.values(DB.users))if(u.role==="finance"){u.profession||="Финансист";u.level||="junior";}
   ensureCareerJobTemplates();
   Object.values(DB.projects||{}).forEach(project=>{
     if(project.completionReward===undefined) project.completionReward=Number(project.grant)||10000;
@@ -1084,19 +1058,9 @@ function ensureCorporations(){
   });
   const existing = Object.keys(DB.corporations).length;
   if (existing >= 45) return;
-  const firstNames = ['Александр','Мария','Дмитрий','Елена','Иван','Ольга','Сергей','Анна','Максим','Татьяна','Андрей','Наталья','Михаил','Ирина','Алексей','Светлана','Николай','Юлия','Павел','Екатерина'];
-  const lastNames = ['Иванов','Петров','Сидоров','Кузнецов','Смирнов','Волков','Морозов','Новиков','Фёдоров','Егоров','Орлов','Зайцев','Козлов','Соколов','Попов','Лебедев','Крылов','Титов','Гусев','Белов'];
-  const profList = DB.settings.professions;
-  const levels = ['junior','middle','senior'];
-  for (let i = existing+1; i <= 45; i++) {
-    const corpId = 'c'+i;
-    DB.corporations[corpId] = {id: corpId, name: CORP_NAMES[i-1] || ('Корпорация №'+i), balance: 500000, members: [], districtId: null};
-    for (let j=0; j<15; j++) {
-      const uid = 'C'+i+'-P'+String(j+1).padStart(2,'0');
-      if (DB.users[uid]) { DB.corporations[corpId].members.push(uid); continue; }
-      DB.users[uid] = {id:uid, password:uid, name: firstNames[(i*3+j)%firstNames.length] + ' ' + lastNames[(i*7+j*2)%lastNames.length], role:'player', corpId, serviceId:null, balance:50000, profession: profList[(i*7+j)%profList.length], level:'junior', careerProgress:{junior:0,middle:0,senior:0,lastTaskCycle:0}, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
-      DB.corporations[corpId].members.push(uid);
-    }
+  for(let i=1;i<=45;i++){
+    const id='c'+i;
+    DB.corporations[id]??={id,name:CORP_NAMES[i-1],balance:500000,members:[],districtId:null};
   }
 }
 function normalizePlayerProfessions(){
@@ -1162,48 +1126,22 @@ function seed(){
   ];
   prods.forEach((p,i)=>{ DB.shop.products['sp'+(i+1)] = {id:'sp'+(i+1), ...p}; });
 
-  const profList = DB.settings.professions;
-  const levels = ['junior'];
-  const firstNames = ['Александр','Мария','Дмитрий','Елена','Иван','Ольга','Сергей','Анна','Максим','Татьяна','Андрей','Наталья','Михаил','Ирина','Алексей','Светлана','Николай','Юлия','Павел','Екатерина'];
-  const lastNames = ['Иванов','Петров','Сидоров','Кузнецов','Смирнов','Волков','Морозов','Новиков','Фёдоров','Егоров','Орлов','Зайцев','Козлов','Соколов','Попов','Лебедев','Крылов','Титов','Гусев','Белов'];
-  const c1Demo = [{id:'PLAYER1', name:'Иван Игроков', profession:'IT-специалист', level:'junior'},{id:'PLAYER2', name:'Мария Петрова', profession:'Маркетолог', level:'junior'}];
-
-  for (let i=1;i<=45;i++){
-    const corpId = 'c'+i;
-    for (let j=0;j<15;j++){
-      let user;
-      if (i===1 && j < c1Demo.length) user = c1Demo[j];
-      else user = {id:'C'+i+'-P'+String(j+1).padStart(2,'0'), name: firstNames[(i*3+j)%firstNames.length] + ' ' + lastNames[(i*7+j*2)%lastNames.length], profession: profList[(i*7+j)%profList.length], level: levels[(i*2+j)%3]};
-      DB.users[user.id] = {id:user.id, password:user.id, name:user.name, role:'player', corpId, serviceId:null, balance:50000, profession:user.profession, level:'junior', careerProgress:{junior:0,middle:0,senior:0,lastTaskCycle:0}, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
-      DB.corporations[corpId].members.push(user.id);
-    }
-  }
-  const demoSystem = [
+  const staff=[
     {id:'ADMIN',name:'Супер Администратор',role:'superadmin'},
-    {id:'SERVICE1',name:'Игротехник Деп.Градстрой',role:'service',serviceId:'s2'},
-    {id:'SERVICE2',name:'Игротехник Карьерного',role:'service',serviceId:'s3'},
     {id:'CITY_EVENTS_SERVICE',name:'Игротехник Движ Города',role:'service',serviceId:'s7'},
-    {id:'INSPECTOR1',name:'Инспектор-1',role:'inspector'},
-    {id:'FINANCE1',name:'Фин. директор C1',role:'finance',corpId:'c1'},
-    {id:'CAREER1',name:'Рук. Карьерного центра',role:'career_head'},
-    {id:'CAREER2',name:'Админ Карьерного',role:'career_admin'},
+    {id:'FINANCE1',name:'Финансовый директор',role:'finance',corpId:'c1'},
     {id:'INVESTOR1',name:'Инвестор 1',role:'investor',balance:0},
-    {id:'MEDIA1',name:'Админ Медиа',role:'media_admin'},
-    {id:'SMM1',name:'SMM-менеджер',role:'smm'},
-    {id:'SHOP1',name:'Админ Магазина',role:'shop_admin'},
-    {id:'БАНК',name:'Администратор Банка',role:'bank_admin',serviceId:'s_bank'}
+    {id:'SMM1',name:'SMM менеджер',role:'smm'}
   ];
-  demoSystem.forEach(u => {
-    DB.users[u.id] = {id:u.id, password:u.id, name:u.name, role:u.role, corpId:u.corpId||null, serviceId:u.serviceId||null, balance:u.balance||1000000, profession:null, level:null, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
-    if (u.corpId) DB.corporations[u.corpId].members.push(u.id);
-  });
-
+  for(const u of staff){
+    DB.users[u.id]={password:u.id,corpId:null,serviceId:null,balance:1000000,profession:null,level:null,achievements:[],inventory:{buildings:[],products:[]},activeLoans:[],points:0,...u};
+    if(u.corpId)DB.corporations[u.corpId].members.push(u.id);
+  }
+  for(const u of Object.values(DB.users))if(u.role==="finance"){u.profession||="Финансист";u.level||="junior";}
   ensureCareerJobTemplates();
   DB.careerLevelInitializationDone=true;
 
-  DB.projects['p1'] = {id:'p1', name:'Бизнес-центр «Аврора»', type:'Экономический', ownerId:'PLAYER1', corpId:'c1', grant:300000, status:'active', stages:[{name:'Приход в администрацию',done:false},{name:'Выбор проекта',done:false},{name:'Запрос гранта',done:false},{name:'Согласование в Деп. Градстрой',done:false},{name:'Покупка ресурсов',done:false},{name:'Постановка на карту',done:false},{name:'Открытие объекта',done:false},{name:'Медийное освещение',done:false},{name:'Завершение сбора документов',done:false},{name:'Капитализация проекта',done:false}]};
   DB.achievements['a1'] = {id:'a1',type:'corp',ownerId:'c1',title:'Реализовано 3+ тендера',progress:1,target:3,reward:100000};
-  DB.achievements['a2'] = {id:'a2',type:'user',ownerId:'PLAYER1',title:'Первая публикация',progress:0,target:1,reward:10000};
   DB.patents['pat1'] = {id:'pat1', corpId:'c1', name:'Цифровизация', description:'Автоматизация городских сервисов', buffPct:10, buildingType:'all', createdAt:Date.now()};
   DB.seq.patent = 2;
 
@@ -1225,10 +1163,7 @@ function seed(){
   }
 
   ensureServiceAdminAccounts();
-  ensureInvestorAccounts(false);
-  for(let i=1;i<=10;i++){const u=DB.users['INVESTOR'+i];if(u){u.balance=0;u.investorPaidCycle=Number(DB.cycles?.current)||0;}}
-  DB.investorZeroStartMigrationDone=true;
-  DB.notifications.push({id:Date.now(),title:'БПТ',text:'Бизнес-платформа запущена. 45 корпораций × 15 игроков + 8 кабинетов служб.',type:'success',ts:Date.now()});
+  DB.notifications.push({id:Date.now(),title:'БПТ',text:'Регистрация игроков открыта.',type:'success',ts:Date.now()});
   save();
 }
 
@@ -1305,14 +1240,25 @@ function getBuildingIncomeMultiplier(b){
   const steps=Math.floor(elapsed/interval);
   return Math.pow(1-reduction,steps);
 }
+function buildingCorporation(b){
+  return b.ownerCorpId||DB.users[b.ownerId]?.corpId||(DB.corporations[b.ownerId]?b.ownerId:null);
+}
+function culturalPatent(p){return /^культурн/i.test(p.patentType||p.type||p.category||'');}
+function validPatent(p){return !culturalPatent(p)&&(!p.status||p.status==='approved')&&(!p.untilCycle||p.untilCycle>=DB.cycles.current);}
+function corporationCapital(id){
+  const sum=(items,amount)=>items.reduce((n,x)=>n+(Number(amount(x))||0),0);
+  return sum(getAllBuildings().filter(b=>!b.cityOwned&&buildingCorporation(b)===id),b=>b.price)
+    +sum(Object.values(DB.projects).filter(p=>p.corpId===id&&p.status==='completed'),p=>p.points)
+    +sum(Object.values(DB.patents).filter(p=>p.corpId===id&&validPatent(p)),p=>p.points)
+    -sum(Object.values(DB.loans).filter(l=>l.status==='active'&&(l.corpId||DB.users[l.userId]?.corpId||l.userId)===id),l=>l.remaining);
+}
 function buildingIncome(b){
   if (!b || b.cityOwned) return {base:0,buff:0,total:0,decayMultiplier:0};
   const base=Math.round((Number(b.price)||0)*(Number(DB.settings.buildingIncomePct??10)/100));
   let buff=0;
-  const owner=DB.users[b.ownerId];
-  const ownerCorpId=owner?owner.corpId:(b.ownerCorpId||null);
+  const ownerCorpId=buildingCorporation(b);
   Object.values(DB.patents||{}).forEach(p=>{
-    if(p.corpId!==ownerCorpId) return;
+    if(!validPatent(p)||!ownerCorpId||p.corpId!==ownerCorpId) return;
     const categoryMatch=!p.buildingType || p.buildingType==='all' || p.buildingType===b.type;
     const exactMatch=!p.targetBuildingId || p.targetBuildingId===b.id;
     if(categoryMatch && exactMatch) buff += Number(p.buffPct)||0;
@@ -1322,7 +1268,7 @@ function buildingIncome(b){
 }
 function getBuildingOwnerAccountId(b){
   const owner=DB.users[b?.ownerId];
-  if(!owner) return b?.ownerCorpId||null;
+  if(!owner) return buildingCorporation(b||{});
   return owner.role==='finance'&&owner.corpId?owner.corpId:owner.id;
 }
 function getExchangePaymentAccountId(user=state.user){
@@ -1347,50 +1293,72 @@ function findBuildingById(bid){
 }
 function openModal(title, contentHtml){
   document.getElementById('modalArea').innerHTML = `<div class="modal-backdrop" onclick="if(event.target===this)closeModal()"><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button type="button" class="modal-close" aria-label="Закрыть" onclick="closeModal()">×</button><h2 id="modalTitle">${esc(title)}</h2>${contentHtml}</div></div>`;
+  addSelectSearch(document.getElementById("modalArea"));
 }
 function closeModal(){ if(snakeTimer){clearInterval(snakeTimer);snakeTimer=null;} if(snakeKeyHandler){document.removeEventListener('keydown',snakeKeyHandler);snakeKeyHandler=null;} document.getElementById('modalArea').innerHTML = ''; }
 
 /* ============================================================
    АВТОРИЗАЦИЯ
 ============================================================ */
-function renderLogin(){
-  document.getElementById('root').innerHTML = `
-    <div class="login-wrap"><div class="login-card">
-      <h1>БПТ <span>Бизнес-платформа</span></h1>
-      <p>Войдите по уникальному ID, выданному организаторами.</p>
-      <form onsubmit="event.preventDefault();doLogin()">
-        <input id="loginId" placeholder="Ваш уникальный ID" autofocus autocomplete="off" autocapitalize="characters">
-        <input id="loginPwd" type="password" placeholder="Пароль" autocomplete="current-password">
-        <button class="btn btn-primary" style="width:100%" type="submit">Войти в систему</button>
-      </form>
-      <div class="login-hint">
-        <b>Тестовые доступы игроков и старых ролей</b> (пароль = ID):<br>
-        <code>ADMIN</code> · <code>PLAYER1</code> · <code>FINANCE1</code> · <code>MEDIA1</code><br>
-        <code>SERVICE1</code> · <code>INSPECTOR1</code> · <code>CAREER1</code> · <code>CAREER2</code><br>
-        <code>INVESTOR1</code>–<code>INVESTOR10</code> (пароль = ID) · <code>SMM1</code> · <code>SHOP1</code> · <code>БАНК</code><br>
-        <b style="color:var(--teal-dark);">Игроки:</b> <code>C1-P03</code>, <code>C5-P07</code>
-        <details style="margin-top:12px;"><summary style="cursor:pointer;font-weight:800;color:var(--teal-dark);">Отдельные аккаунты 8 служб</summary>
-          <div style="margin-top:8px;line-height:2;">
-            <b>БАНК</b> — <code>BANK_ADMIN</code> / <code>BptBank#2026</code><br>
-            <b>МАГАЗИН</b> — <code>SHOP_ADMIN</code> / <code>BptShop#2026</code><br>
-            <b>МЕДИА</b> — <code>MEDIA_ADMIN</code> / <code>BptMedia#2026</code><br>
-            <b>НАУКА</b> — <code>SCIENCE_ADMIN</code> / <code>BptScience#2026</code><br>
-            <b>КАРЬЕРА</b> — <code>CAREER_ADMIN</code> / <code>BptCareer#2026</code><br>
-            <b>РУКОВОДИТЕЛЬ КЦ</b> — <code>CAREER_HEAD_ADMIN</code> / <code>BptCareerHead#2026</code><br>
-            <b>АДМИНИСТРАЦИЯ</b> — <code>ADMINISTRATION_ADMIN</code> / <code>BptAdmin#2026</code><br>
-            <b>ДЕПГРАДСТРОЙ</b> — <code>CITYBUILD_ADMIN</code> / <code>BptBuild#2026</code><br>
-            <b>ИНВЕСТОРЫ</b> — <code>INVESTORS_ADMIN</code> / <code>BptInvest#2026</code><br>
-            <b>ИНСПЕКТОР</b> — <code>INSPECTOR_ADMIN</code> / <code>BptInspect#2026</code>
-          </div>
-        </details>
-      </div>
-    </div></div>`;
+function normalizeLoginName(name){
+  return typeof name==='string'?name.normalize('NFC').trim().replace(/\s+/gu,' '):'';
 }
-function doLogin(){
-  const id = document.getElementById('loginId').value.trim().toUpperCase();
-  const pwd = document.getElementById('loginPwd').value.trim();
-  const u = DB.users[id];
-  if (!u || u.password !== pwd){ toast('Ошибка','Неверный ID или пароль','danger'); return; }
+function matchingAccounts(users,name){
+  const key=normalizeLoginName(name).toLocaleLowerCase('ru');
+  return Object.values(users).filter(u=>normalizeLoginName(u.name).toLocaleLowerCase('ru')===key)
+    .sort((a,b)=>Number(a.role==='player')-Number(b.role==='player'));
+}
+function createRegisteredPlayer(db,name,password){
+  let id;
+  do{db.seq.registeredPlayer=(db.seq.registeredPlayer||0)+1;id='REG-'+db.seq.registeredPlayer;}while(db.users[id]);
+  const corps=Object.values(db.corporations);
+  const c=corps.find(c=>c.members.length<15)||corps.reduce((best,c)=>!best||c.members.length<best.members.length?c:best,null);
+  const professions=db.settings.professions||[];
+  const u={id,name,password,role:'player',corpId:c?.id||null,serviceId:null,balance:50000,profession:professions[(db.seq.registeredPlayer-1)%professions.length]||null,level:'junior',
+    careerProgress:{junior:0,middle:0,senior:0,lastTaskCycle:0},inventory:{buildings:[],products:[]},achievements:[],activeLoans:[],points:0};
+  db.users[id]=u;if(c)c.members.push(id);
+  return u;
+}
+function removePlayerAccounts(db){
+  const ids=new Set(Object.values(db.users).filter(u=>u.role==='player').map(u=>u.id));
+  for(const id of ids)delete db.users[id];
+  for(const c of Object.values(db.corporations)){
+    c.members=c.members.filter(id=>!ids.has(id));
+    if(ids.has(c.budgetDelegate))c.budgetDelegate=null;
+  }
+}
+function renderLogin(){
+  document.getElementById('root').innerHTML=`<div class="login-wrap"><div class="login-card"><h1>Вход в БПТ</h1>
+    <p>Введите имя и фамилию и свой пароль. При первом входе создаётся профиль игрока. Для повторного входа используйте ту же пару.</p>
+    <form onsubmit="event.preventDefault();doLogin()">
+      <label>Имя и фамилия<input id="loginId" required maxlength="120" autocomplete="username" autofocus></label>
+      <label>Пароль<input id="loginPwd" required type="password" maxlength="256" autocomplete="current-password"></label>
+      <button class="btn btn-primary" type="submit">Войти или зарегистрироваться</button>
+    </form></div></div>`;
+}
+async function credentialDigest(password,salt){
+  const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode(salt),iterations:120000,hash:'SHA-256'},key,256);
+  return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function doLogin(){
+  const name=normalizeLoginName(document.getElementById('loginId').value),pwd=document.getElementById('loginPwd').value;
+  if(!name||!pwd)return toast('Ошибка','Введите имя и пароль','danger');
+  const button=document.querySelector('.login-card button');if(button.disabled)return;button.disabled=true;
+  let u;
+  try{
+    for(const candidate of matchingAccounts(DB.users,name)){
+      const stored=candidate.password;
+      if(typeof stored==='object'&&stored?await credentialDigest(pwd,stored.salt)===stored.digest:stored===pwd){u=candidate;break;}
+    }
+    if(!u){
+      if(!name.includes(' '))return toast('Регистрация','Введите имя и фамилию через пробел','warning');
+      const salt=crypto.randomUUID();
+      u=createRegisteredPlayer(DB,name,{salt,digest:await credentialDigest(pwd,salt)});save();
+    }
+  }catch{toast('Ошибка входа','Не удалось открыть профиль. Повторите вход.','danger');return;}
+  finally{button.disabled=false;}
+  const id=u.id;
   state.impersonation = null;
   localStorage.removeItem('bpt_impersonation');
   state.user = u; state.page = roleHomePage(u.role);
@@ -1444,8 +1412,216 @@ function returnToSuperAdmin(){
 /* ============================================================
    НАВИГАЦИЯ (пункты по роли)
 ============================================================ */
+const ROLE_GUIDES = {
+  "superadmin": [
+    "Ведите партию от запуска цикла до сверки итогов и разбирайте спорные операции по журналу.",
+    [
+      "В «Пользователях» проверьте роль, профессию и корпорацию участника. Если у команды нет банкира, в «Корпорациях» назначьте ответственного за переводы и сохраните выбор.",
+      "В «Управлении партией» проверьте номер цикла и таймер перед запуском. На старте появляются тендеры и выплаты инвесторам. При завершении рассчитываются доход зданий и платежи по кредитам.",
+      "В конце откройте «Корпорации» → «Итоговый рейтинг». Остатки кредитов уже входят в капитализацию, действующие штрафы показаны отдельной колонкой."
+    ],
+    [
+      "Ошибочный платёж|В «Отмене транзакций» найдите запись по счетам, сумме и времени. Прочитайте подтверждение и проверьте обратную запись. При отмене выдачи кредита связанные платежи возвращаются заёмщику.",
+      "После возврата денег спор остаётся|Сверьте ещё и предмет операции: владельца дома, победителя тендера или статус задания. Для старого кредита с неоднозначным платежом сначала сверьте договор и историю заёмщика."
+    ]
+  ],
+  "service": [
+    "Ведите проекты и гранты своей станции. Счёт зависит от того, под какой учётной записью вы вошли.",
+    [
+      "В «Проектах» найдите проект, проверьте владельца и запрошенный грант. В «Грантах» сопоставьте получателя и сумму с решением станции.",
+      "Выдайте грант из карточки проекта. Проверьте отметку о выдаче и поступление на счёт корпорации либо владельца."
+    ],
+    [
+      "Грант уже выдан|Сверьте проект и первую выплату. Повторный ручной перевод создаст вторую выплату.",
+      "Не хватает бюджета или нужна другая станция|Проверьте счёт списания во вкладке «Переводы». Сообщите организатору ID станции и недостающую сумму. Покупки и размещение рассматривает администратор градостроя."
+    ]
+  ],
+  "bank_admin": [
+    "Обслуживайте счета и кредиты. Различайте выплату из бюджета банка и перевод по поручению клиента.",
+    [
+      "В «Кредитах» откройте заявку. Проверьте заёмщика, сумму, срок, цель и ставку. Одобренный договор переходит в активные, а на счёт заёмщика поступают деньги.",
+      "В «Банковских переводах» выберите оба счёта, проверьте доступный баланс источника, введите сумму и назначение. Результат найдите в «Транзакциях».",
+      "В «Ставках» задавайте условия новых договоров. Для действующего договора смотрите его собственную ставку, начисленные проценты и остаток."
+    ],
+    [
+      "Поиск оставил пустой счёт|Очистите фильтр, введите ID и выберите нужную строку. Перед подтверждением сверьте источник и получателя.",
+      "Долг вырос после цикла|Проверьте проценты и поступление платежа: при нехватке средств долг остаётся, в следующем цикле проценты начисляются на остаток. Для досрочного погашения нужен весь остаток.",
+      "Ошиблись при выдаче или погашении|Передайте супер­администратору ID кредита и транзакции. Для восстановления остатка нужна отмена самой операции."
+    ]
+  ],
+  "administration_admin": [
+    "Отвечайте жителям, ведите городские проекты, публикуйте объявления и распоряжайтесь бюджетом мэрии.",
+    [
+      "В «Обращениях жителей» откройте тему, при необходимости возьмите её в работу. Напишите индивидуальный ответ и отправьте его. Сверьте текст в истории обращения.",
+      "В «Проектах города» укажите владельца, этапы, баллы, грант и награду. Рассмотрите регистрацию, затем отдельно проверьте результат после сдачи этапов.",
+      "Одобрение завершения перечисляет награду корпорации. Для общегородского сообщения используйте объявление на панели администрации."
+    ],
+    [
+      "Игрок не видит ответ|Сверьте автора, тему, сохранённый текст и статус. Игрок может открыть историю через кнопку обращения к мэру.",
+      "Проект не готов или получатель отсутствует|Верните результат на доработку. Если для выплаты не найдена корпорация, попросите организатора проверить привязку владельца."
+    ]
+  ],
+  "citybuild_admin": [
+    "Согласуйте покупку, размещение и перенос зданий. Это три отдельных решения.",
+    [
+      "В «Покупках и размещении» проверьте заявителя, объект и цену. Одобрение покупки списывает деньги и выдаёт здание. Для появления на карте нужна заявка на размещение.",
+      "При размещении проверьте номер карты и координаты. После одобрения найдите дом на карте. Доход начисляется при расчёте цикла.",
+      "В «Заявках на перенос» сверьте владельца и целевой участок. Перенос сохраняет возраст здания. Грант по проекту выдавайте из «Грантов»."
+    ],
+    [
+      "На покупку не хватает денег|Попросите пополнить счёт покупателя и проверьте статус исходной заявки перед повторным рассмотрением.",
+      "Участок уже занят или дом продан|Занятую клетку освободить подтверждением нельзя. Отклоните неактуальную заявку и попросите владельца выбрать свободный участок. После продажи перенос оформляет новый владелец."
+    ]
+  ],
+  "career_admin": [
+    "Проверяйте отчёты, выплачивайте награды за задания и следите за повышениями.",
+    [
+      "В «Проверке заданий» введите номер игрока. Сопоставьте профессию, уровень, условия и текст отчёта. Используйте критерии из карточки.",
+      "Подтвердите выполненное задание либо укажите, что исправить, и отклоните отчёт. При подтверждении награда списывается со счёта карьерного центра.",
+      "В «Повышениях» сверьте прогресс. Для перехода с младшего или среднего уровня нужны два подтверждённых задания текущего уровня."
+    ],
+    [
+      "Игрок взял задание, но в очереди пусто|Попросите сдать текстовый отчёт длиной от 30 символов. После возврата исправления подаются в той же карточке.",
+      "Подтверждение остановилось на выплате|Проверьте остаток карьерного центра. После пополнения подтвердите исходный отчёт, чтобы вместе с наградой был засчитан прогресс."
+    ]
+  ],
+  "career_head": [
+    "Ведите собеседования в очереди руководителя и объясняйте участникам порядок повышения.",
+    [
+      "Откройте «Собеседования», сверьте ID кандидата и уровень, прочитайте эссе. Запишите комментарий и отметьте результат.",
+      "Проверьте запись в истории. Успешное собеседование даёт 10 баллов. Переход на следующий уровень происходит после двух подтверждённых заданий."
+    ],
+    [
+      "Очередь пуста|В текущей версии новые повышения проходят через задания. Направьте кандидата в «Карьера» → «Задания», а сданный отчёт — администратору карьерного центра.",
+      "Собеседование пройдено, уровень прежний|Попросите администратора карьеры сверить количество подтверждённых заданий именно на текущем уровне."
+    ]
+  ],
+  "science_admin": [
+    "Проводите экспертизу заявок, регистрируйте патенты и оплачивайте технологические вызовы.",
+    [
+      "В «Управлении наукой» откройте «Редактировать заявку». Проверьте компанию, название, описание, вид и стоимость патента. Вид бывает экономическим, технологическим или социальным.",
+      "Выберите категорию зданий либо конкретный дом компании. Задайте процент надбавки, баллы и последний цикл действия. Сохраните правки для обсуждения или одобрите и проверьте запись в реестре.",
+      "Стоимость хранится в карточке. Для отдельной выплаты за вызов откройте «Переводы», выберите компанию и укажите назначение."
+    ],
+    [
+      "Нужного дома нет в списке|Сначала выберите компанию, затем категорию. Проверьте владельца дома и соответствие категории.",
+      "Бонус не виден в выплате|Сверьте срок патента, компанию, категорию и ID дома. Проверьте размещение на карте, завершение цикла, амортизацию и возможную аренду."
+    ]
+  ],
+  "tender_admin": [
+    "Принимайте заявки на тендеры, уточняйте цену и фиксируйте победителей.",
+    [
+      "В «Заявках на тендеры» найдите карточку по названию и сверьте список игроков и корпораций. Игроки могут подаваться до назначения победителя.",
+      "Для одного изменения цены введите сумму и нажмите «Сохранить цену». Для завершения выберите корпорацию и нажмите «Назначить и выплатить».",
+      "После подтверждения проверьте победителя, сумму и список участников в завершённой карточке. Награда выплачивается из городского бюджета."
+    ],
+    [
+      "Участник не попал в список|Проверьте, что он вошёл игроком или финдиректором, привязан к корпорации и открыл тот же тендер.",
+      "Выбрана неверная компания|Зафиксируйте тендер и операцию выплаты, передайте их супер­администратору. Возврат денег и запись о победителе требуют отдельной сверки."
+    ]
+  ],
+  "inspector": [
+    "Проверяйте проекты, фиксируйте нарушения и контролируйте историю штрафов.",
+    [
+      "В «Проверках» найдите проект и отметьте проверку. Для штрафа отдельно выберите игрока или корпорацию, введите сумму и опишите причину.",
+      "Сверьте ID и подтвердите штраф. Проверьте запись в истории. Сумма списывается сразу, даже если баланс станет отрицательным."
+    ],
+    [
+      "Не получается оформить штраф|Проверьте получателя, положительную сумму и причину длиной от пяти символов.",
+      "Штраф выписан дважды или не той команде|Передайте супер­администратору ID ошибочной транзакции для отмены. Затем проверьте статус штрафа и итоговый рейтинг команды."
+    ]
+  ],
+  "shop_admin": [
+    "Ведите каталог зданий и товаров и сверяйте продажи магазина.",
+    [
+      "В «Управлении каталогом» выберите здание или товар, проверьте название, параметры и цену. После сохранения откройте «Витрину» и сверьте карточку глазами покупателя.",
+      "В «Продажах» найдите фактическое списание. Товар покупают сразу, покупку здания предварительно рассматривает департамент градостроительства."
+    ],
+    [
+      "Игрок нажал купить здание, а продажи нет|Попросите градострой проверить заявку, цену и баланс покупателя. Продажа появится после одобрения.",
+      "После покупки у игрока нет дома на карте|Проверьте выдачу объекта. Владелец выбирает участок и отправляет отдельную заявку на размещение."
+    ]
+  ],
+  "media_admin": [
+    "Настраивайте тарифы публикаций, редактируйте материалы и принимайте решение по заявкам.",
+    [
+      "В «Стоимости публикаций» выберите формат и сохраните тариф. Он применяется к новым заявкам.",
+      "Во «Всех заявках» проверьте автора, формат, заголовок, текст, ссылку и дату. Для исправления откройте редактирование и сохраните материал.",
+      "Отдельно одобрите либо отклоните заявку. Одобренную карточку проверьте в «Публикациях»."
+    ],
+    [
+      "Исправленный материал не опубликован|Сохранение текста оставляет заявку на рассмотрении. Проверьте статус и примите решение.",
+      "Автор оспаривает цену или просит возврат|Сверьте оплату в момент подачи и действовавший тогда тариф. При спорном списании передайте данные операции организатору."
+    ]
+  ],
+  "smm": [
+    "Работайте с очередью материалов и передавайте редактору конкретные замечания.",
+    [
+      "Откройте «Активные заявки». По карточке проверьте автора, формат, текст, ссылку и желаемую дату, если они указаны.",
+      "Передайте администратору медиа название материала и точную правку. Редактирование и решение о публикации выполняются в его кабинете."
+    ],
+    [
+      "Карточка исчезла из очереди|Здесь отображаются только заявки на рассмотрении. Попросите администратора посмотреть решение во «Всех заявках».",
+      "Попросили провести оплату|Во вкладке «Переводы» у SMM доступен личный счёт. Выплату из бюджета медиаслужбы проводит её администратор."
+    ]
+  ],
+  "investor_admin": [
+    "Распределяйте деньги инвестиционного фонда и ведите историю финансирования.",
+    [
+      "На панели фонда проверьте бюджет, реестр инвесторов и предыдущие сделки. Выберите корпорацию либо подтверждённый проект.",
+      "Укажите сумму и цель. Подтвердите финансирование и проверьте запись в истории распределения средств фонда."
+    ],
+    [
+      "Проект недоступен|Попросите мэрию проверить регистрацию. Финансирование открывается для активного проекта.",
+      "Не хватает средств|Сверьте баланс фонда и выплаты за цикл. Личные средства инвесторов учитываются отдельно."
+    ]
+  ],
+  "investor": [
+    "Инвестируйте с личного счёта в команды и активные проекты, отслеживайте вложения в портфеле.",
+    [
+      "После запуска цикла проверьте личный баланс и уведомление о начислении. Размер выплаты задаётся в настройках партии.",
+      "Откройте «Проинвестировать», выберите корпорацию или проект, введите сумму до копеек. После подтверждения найдите вложение в «Портфеле»."
+    ],
+    [
+      "Сумма отклонена|Введите положительное число без сокращений и сравните его с личным остатком.",
+      "Вложение не видно в портфеле|Сверьте тип операции. Запись портфеля создаётся при инвестировании. Если уже сделали обычный перевод, передайте его данные организатору до повторной оплаты."
+    ]
+  ],
+  "finance": [
+    "Распоряжайтесь средствами корпорации, покупайте имущество и сверяйте операции команды.",
+    [
+      "В «Корп. счёте» проверьте компанию и баланс. В «Переводах» выберите корпоративный или личный счёт, сверьте получателя и назначение.",
+      "В магазине оформите покупку здания, затем после согласования выберите участок на карте. Для продажи или аренды используйте биржу.",
+      "В «Тендерах» подавайте заявку от команды. В «Карьере» ищите исполнителя по должности и компании, уточняйте ID при совпадении."
+    ],
+    [
+      "Компании не хватает средств, хотя у игрока есть деньги|Сверьте корпоративный и личный остатки. Банк может провести перевод между счетами по поручению.",
+      "Финдиректор отсутствует|Супер­администратор может назначить участника ответственным за переводы в карточке корпорации. Это даёт участнику доступ к переводам из её бюджета."
+    ]
+  ]
+};
+
+function pageRoleGuide(){
+  const user=state.user;
+  const role=user.role==='superadmin'&&Object.hasOwn(ROLE_GUIDES,state.guideRole)?state.guideRole:user.role;
+  const [purpose,steps,issues]=ROLE_GUIDES[role];
+  const selector=user.role==='superadmin'?`<label>Руководство для роли<select onchange="state.guideRole=this.value;renderPage()">${Object.keys(ROLE_GUIDES).map(id=>`<option value="${id}" ${role===id?'selected':''}>${esc(ROLE_RU[id])}</option>`).join('')}</select></label>`:'';
+  const account=role==='service'&&user.role==='service'?`<p>Ваша станция — ${esc(DB.services[user.serviceId]?.name||user.name)}. Перед выдачей гранта сверьте счёт станции.</p>`:'';
+  return `<section class="card">${selector}<h2>Памятка · ${esc(ROLE_RU[role])}</h2><p>${esc(purpose)}</p>${account}
+    <h3>Порядок работы</h3><ol>${steps.map(step=>`<li><p>${esc(step)}</p></li>`).join('')}</ol>
+    <h3>Если возникла трудность</h3>${issues.map(item=>{const [problem,action]=item.split('|');return `<p><strong>${esc(problem)}</strong><br>${esc(action)}</p>`;}).join('')}
+    <h3>Нештатный перевод</h3><p>Откройте «Переводы». Сверьте ID обоих счетов и сумму, укажите причину и ID заявки или проекта. Для гранта, инвестиции, награды или погашения кредита используйте действие в соответствующей карточке: оно также обновляет статус операции.</p>
+    <p>Если связь прервалась после подтверждения, сначала проверьте баланс и статус карточки. Если результат неясен, передайте организатору время, сумму и ID обоих счетов для сверки журнала. Повторяйте платёж только после проверки.</p>
+  </section>`;
+}
 function getNav(){
+  const items=getRoleNav();
+  if(Object.hasOwn(ROLE_GUIDES,state.user.role))items.push({id:'role_guide',label:'📖 Памятка роли'});
+  return items;
+}
+function getRoleNav(){
   const r = state.user.role;
+  if(r==='tender_admin') return [{id:'tenders',label:'Заявки на тендеры'},{id:'transfers',label:'💸 Переводы'}];
   if (r === 'bank_admin'){
     return [
       {id:'bank_dashboard',label:'🏦 Панель банка'},
@@ -1453,7 +1629,7 @@ function getNav(){
       {id:'bank_clients',label:'👥 Клиенты'},
       {id:'bank_rates',label:'📈 Ставки'},
       {id:'bank_transactions',label:'💳 Транзакции'},
-      {id:'bank_transfers',label:'💸 Переводы со счёта банка'},
+      {id:'bank_transfers',label:'💸 Банковские переводы'},{id:'transfers',label:'💸 Переводы'},
       {id:'career',label:'🎓 Карьера и офферы'},
       {id:'profile',label:'👤 Мой профиль'}
     ];
@@ -1484,12 +1660,13 @@ function getNav(){
   } else if (r==='science_admin'){
     n.push({id:'science_admin',label:'🔬 Управление наукой'},{id:'science_center',label:'📚 Научный реестр'});
   } else if (r==='administration_admin'){
-    n.push({id:'administration_dashboard',label:'🏛 Панель администрации'},{id:'mayor_appeals',label:'📨 Обращения жителей'},{id:'projects',label:'📋 Проекты города'},{id:'services',label:'🏢 Службы'});
+    n.push({id:'transfers',label:'💸 Переводы'},{id:'administration_dashboard',label:'🏛 Панель администрации'},{id:'mayor_appeals',label:'📨 Обращения жителей'},{id:'projects',label:'📋 Проекты города'},{id:'services',label:'🏢 Службы'});
   } else if (r==='citybuild_admin'){
-    n.push({id:'citybuild_dashboard',label:'🏗 Панель градостроя'},{id:'placement_applications',label:'📐 Заявки на размещение'},{id:'move_applications',label:'↔️ Заявки на перенос'},{id:'service_projects',label:'📋 Проекты'},{id:'grants',label:'💵 Гранты'},{id:'map',label:'🗺 Карта города'});
+    n.push({id:'citybuild_dashboard',label:'🏗 Панель градостроя'},{id:'placement_applications',label:'📐 Покупки и размещение'},{id:'move_applications',label:'↔️ Заявки на перенос'},{id:'service_projects',label:'📋 Проекты'},{id:'grants',label:'💵 Гранты'},{id:'map',label:'🗺 Карта города'});
   } else if (r==='investor_admin'){
     n.push({id:'investor_admin',label:'💼 Управление фондом'},{id:'investor',label:'👥 Реестр инвесторов'});
   }
+  if(!n.some(item=>item.id==='transfers')&&transferSources(state.user).length)n.push({id:'transfers',label:'💸 Переводы'});
   if(['service','inspector','administration_admin','citybuild_admin','science_admin','media_admin','shop_admin','career_admin','career_head'].includes(r) && !n.some(x=>x.id==='career')) n.push({id:'career',label:'🎓 Карьера и офферы'});
   return n;
 }
@@ -1498,7 +1675,11 @@ function renderMayorButton(){
   if (!state.user) return '';
   return `<button class="mayor-btn" onclick="openMayorModal()" title="Обращение к Мэру">🏛<span>Мэру</span></button>`;
 }
+let renderedPage=null;
 function renderApp(){
+  const viewKey=state.user?.id+'|'+state.page;
+  const previousY=renderedPage===viewKey?window.scrollY:0;
+  renderedPage=viewKey;
   if (!state.user) return renderLogin();
   const previousNavScroll=document.getElementById('navViewport')?.scrollLeft||0;
   const u = state.user;
@@ -1547,6 +1728,7 @@ function renderApp(){
   updateTimerDisplay();
   scrollNavToActive();
   ensureSnakeLauncher();
+  window.scrollTo({top:previousY,behavior:'instant'});
 }
 
 function ensureSnakeLauncher(){
@@ -1616,9 +1798,30 @@ function scrollNavToActive(){ const vp=document.getElementById('navViewport'); i
 /* ============================================================
    РОУТЕР
 ============================================================ */
+function addSelectSearch(container){
+  for(const select of container.querySelectorAll('select')){
+    if(select.options.length<2||select.previousElementSibling?.classList.contains('select-search'))continue;
+    const input=document.createElement('input');
+    input.className='select-search';input.type='search';input.placeholder='Поиск по названию или ID';
+    input.setAttribute('aria-label','Фильтр · '+(select.getAttribute('aria-label')||select.previousElementSibling?.textContent||'список'));
+    const options=[...select.options].map(option=>({option,parent:option.parentNode}));
+    input.addEventListener('input',()=>{
+      const query=input.value.trim().toLocaleLowerCase('ru');
+      const selected=select.value;
+      for(const {option,parent} of options){
+        if(!query||(option.textContent+' '+option.value).toLocaleLowerCase('ru').includes(query))parent.append(option);
+        else option.remove();
+      }
+      if([...select.options].some(o=>o.value===selected))select.value=selected;
+      if(select.id==='bankSource')updateBankSourceBalance();
+      if(selected!==select.value&&select.matches('#patentCorp,#patentBuildingType'))refreshPatentBuildings();
+    });
+    select.before(input);
+  }
+}
 function renderPage(){
   const map = {
-    dashboard: pageDashboard, users: pageUsers, services: pageServices,
+    role_guide: pageRoleGuide, dashboard: pageDashboard, users: pageUsers, services: pageServices,
     projects: pageProjects, tenders: pageTenders, career: pageCareer, media: pageMedia,
     map: pageMap, achievements: pageAchievements, settings: pageSettings, profile: pageProfile,
     corp_account: pageCorpAccount, transfers: pageTransfers, applications: pageApplications,
@@ -1640,6 +1843,7 @@ function renderPage(){
   if (!allowed) state.page = roleHomePage(state.user.role);
   const el = document.getElementById('mainContent');
   el.innerHTML = (map[state.page]||pageDashboard)();
+  addSelectSearch(el);
   updateTimerDisplay();
 }
 
@@ -1683,7 +1887,7 @@ function pageDashboard(){
   const myTx = DB.transactions.filter(t=>t.from===u.id||t.to===u.id).sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,8);
   const relatedIds=[u.corpId,u.serviceId].filter(Boolean);
   const sharedTx=DB.transactions.filter(t=>(t.from!==u.id&&t.to!==u.id)&&(relatedIds.some(id=>t.from===id||t.to===id)||isCitywideTransaction(t))).sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,8);
-  const notifs = DB.notifications.filter(n=>!n.userId||n.userId===u.id).slice(0,5);
+  const notifs = DB.notifications.filter(n=>n.userId ? [u.id,u.corpId,u.serviceId].includes(n.userId) : !['Поступление из банка','Начисление инвестору'].includes(n.title)).slice(0,5);
   return `
     <h2 style="margin-bottom:20px">Добро пожаловать, ${esc((u.name||'').split(' ')[0])}!</h2>
     <div class="grid grid-4">
@@ -1735,6 +1939,14 @@ function pageProfile(){
 /* ============================================================
    КОРПОРАЦИИ
 ============================================================ */
+function corporationRanking(){
+  const rows=Object.values(DB.corporations).map(c=>{
+    const fines=(DB.fines||[]).filter(f=>f.status!=='cancelled'&&(f.corpId||DB.users[f.targetId]?.corpId||f.targetId)===c.id).reduce((sum,f)=>sum+Number(f.amount||0),0);
+    const capital=corporationCapital(c.id);
+    return {c,capital,fines,score:capital-fines};
+  }).sort((a,b)=>b.score-a.score||a.c.name.localeCompare(b.c.name,'ru'));
+  return `<details class="card"><summary>Итоговый рейтинг корпораций</summary><p>Капитализация уже учитывает остаток кредитов. Штрафы вычитаются отдельно.</p><div class="table-wrap"><table><thead><tr><th>Место</th><th>Компания</th><th>Капитализация</th><th>Штрафы</th><th>Итог</th></tr></thead><tbody>${rows.map((row,i)=>`<tr><td>${i+1}</td><td>${esc(row.c.name)}</td><td>${money(row.capital)}</td><td>${money(row.fines)}</td><td>${money(row.score)}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
 function pageCorporations(){
   const u = state.user;
   const allCorps=Object.values(DB.corporations);
@@ -1746,7 +1958,7 @@ function pageCorporations(){
   const avgBalance = Math.round(totalBalance/Math.max(1,allCorps.length));
   if(playerView){
     const otherCorps=allCorps.filter(c=>c.id!==ownCorp.id);
-    return `<div class="corp-player-view"><div class="corp-hero corp-player-hero">
+    return `${corporationRanking()}<div class="corp-player-view"><div class="corp-hero corp-player-hero">
       <div class="corp-player-icon" aria-label="Моя корпорация">🏢</div>
       <div class="corp-grid">${renderCorpCard(ownCorp)}</div>
     </div>
@@ -1759,7 +1971,7 @@ function pageCorporations(){
   }
   const corps = canSeeAll ? allCorps : ownCorp?[ownCorp]:[];
   return `
-    <div class="corp-hero">
+    ${corporationRanking()}<div class="corp-hero">
       <div class="corp-hero-title">🏢 КОРПОРАЦИИ ${canSeeAll?'— ОБЗОР ВСЕХ':'— ВАША'}</div>
       <div class="corp-hero-sub">Каждая корпорация состоит из 15 игроков. Нажмите «Показать состав», чтобы увидеть полный список.</div>
       <div class="corp-stats-overview">
@@ -1785,7 +1997,7 @@ function renderCorpCard(c){
       <div class="corp-info-modern"><h3>${esc(c.name)}</h3><span class="corp-id-badge">ID: ${esc(c.id)}</span></div>
       <div class="corp-balance-modern"><div class="lbl">БАЛАНС</div><div class="val">${money(c.balance)}</div></div>
     </div>
-    <div class="corp-body">
+    <div class="corp-body">${state.user.role==='superadmin'?`<label>Ответственный за переводы<select id="delegate-${c.id}"><option value="">Не назначен</option>${players.map(p=>`<option value="${esc(p.id)}" ${p.id===c.budgetDelegate?'selected':''}>${esc(p.profession)} · ${esc(p.id)}</option>`).join('')}</select></label><button onclick="setBudgetDelegate('${c.id}')">Сохранить назначение</button>`:''}<b>Капитализация · ${money(corporationCapital(c.id))}</b>
       <div class="corp-mini-stats">
         <div class="corp-mini-stat"><div class="num">${players.length}</div><div class="lbl">Игроков</div></div>
         <div class="corp-mini-stat"><div class="num">${finances.length}</div><div class="lbl">Финансов</div></div>
@@ -1856,7 +2068,7 @@ function renderCyclesContent(){
     </tbody></table></div>`;
 }
 function renderResetContent(){
-  return `<div class="warn-banner">⚠️ <b>Внимание!</b> Сброс полностью удалит все данные и вернёт игру в стартовое состояние (45 корпораций × 15 игроков + Банк).<br>Это действие <b>необратимо</b>.</div>
+  return `<div class="warn-banner">⚠️ <b>Внимание!</b> Сброс удалит аккаунты игроков и освободит их места в корпорациях. Служебные аккаунты, настройки, деньги корпораций и история партии сохранятся.<br>Это действие <b>необратимо</b>.</div>
     <div class="grid grid-2">
       <div>
         <h3>Текущее состояние</h3>
@@ -1891,7 +2103,7 @@ function startCycle(){
   });
   // Начисления инвесторам и пополнение инвестфонда происходят сразу при старте цикла.
   payoutInvestorsForCycle(c.current);
-  save(); addNotification('Цикл '+c.current+' запущен','Выдано 10 тендеров. Инвесторам начислено по 20 000 ₽.','success');
+  save(); addNotification('Цикл '+c.current+' запущен','Выдано 10 тендеров.','success');
   startCycleWatch(); renderApp();
 }
 function endCycle(automatic=false){
@@ -1924,31 +2136,34 @@ function payoutInvestorsForCycle(cycleNo){
   const fund=DB.services.s5;
   if(fund && Number(fund.lastPayoutCycle||0)<cycleNo && transfer('SYS','s5',Number(DB.settings.investorCycleAllowance??20000),'investor_fund_cycle_income','Пополнение инвестфонда за цикл '+cycleNo)){
     fund.lastPayoutCycle=cycleNo;
-    addNotification('Инвестиционный фонд пополнен',`В инвестфонд поступило 20 000 ₽ за цикл ${cycleNo}`,'success');
+    addNotification('Инвестиционный фонд пополнен',`В инвестфонд поступило ${money(DB.settings.investorCycleAllowance??20000)} за цикл ${cycleNo}`,'success');
   }
   // Individual investor accounts also receive their cycle allowance.
   Object.values(DB.users).filter(u=>u.role==='investor').forEach(u=>{
     if(Number(u.investorPaidCycle||0)>=cycleNo) return;
     if(transfer('SYS',u.id,Number(DB.settings.investorCycleAllowance??20000),'investor_cycle_income','Начисление инвестору за цикл '+cycleNo)){
       u.investorPaidCycle=cycleNo;
-      addNotification('Начисление инвестору',`Вам начислено 20 000 ₽ за цикл ${cycleNo}`,'success');
+      addNotification('Начисление инвестору',`Вам начислено ${money(DB.settings.investorCycleAllowance??20000)} за цикл ${cycleNo}`,'success',u.id);
     }
   });
 }
 function processLoanRepayments(currentCycle){
-  Object.values(DB.loans).forEach(loan => {
-    if (loan.status === 'active') {
-      const cyclesPassed = (currentCycle - (loan.approvedCycle || 0));
-      if (cyclesPassed >= 1) {
-        const monthly = Math.round(loan.total / loan.term);
-        const from = loan.userId;
-        if (transfer(from, 's_bank', Math.min(monthly, loan.remaining), 'loan_repay', 'Платёж по кредиту')) {
-          loan.remaining -= monthly;
-          if (loan.remaining <= 0) { loan.status = 'paid'; loan.remaining = 0; }
-        }
-      }
+  for(const [id,loan] of Object.entries(DB.loans)){
+    if(loan.status!=='active'||currentCycle<=Number(loan.lastInterestCycle??loan.approvedCycle??0))continue;
+    const age=currentCycle-Number(loan.approvedCycle||0);
+    // Старые договоры уже включают проценты первого периода в остаток.
+    const interest=!loan.compound&&age===1?0:Math.round(loan.remaining*(Number(loan.rate)||0))/100;
+    loan.remaining=Math.round((loan.remaining+interest)*100)/100;
+    loan.total=Math.round((Number(loan.total||loan.amount)+interest)*100)/100;
+    loan.interest=Math.round((Number(loan.interest??(!loan.compound?loan.amount*loan.rate/100:0))+interest)*100)/100;
+    loan.lastInterestCycle=currentCycle;
+    const payment=Math.round(loan.remaining/Math.max(1,loan.term-age+1)*100)/100;
+    if(payment>0&&transfer(loan.userId,'s_bank',payment,'loan_repay','Платёж по кредиту')){
+      DB.transactions[0].loanId=id;
+      loan.remaining=Math.round((loan.remaining-payment)*100)/100;
+      if(!loan.remaining)loan.status='paid';
     }
-  });
+  }
 }
 function startCycleWatch(){
   if (state.timer) clearInterval(state.timer);
@@ -1970,23 +2185,22 @@ function updateTimerDisplay(){
 }
 function resetGame(){
   if(!requireRole('superadmin'))return;
-  openModal('Подтверждение сброса игры',`<div class="warn-banner">Сброс вернёт платформу к начальному состоянию. Будут удалены текущие игровые данные, балансы, история и пользовательские изменения.</div>
+  openModal('Подтверждение сброса игры',`<div class="warn-banner">Будут удалены аккаунты игроков вместе с их личными балансами. Служебные кабинеты и история партии сохранятся.</div>
     <div class="form-col"><label>Для продолжения введите точно: СБРОС ИГРЫ</label><input id="resetGamePhrase" autocomplete="off" placeholder="СБРОС ИГРЫ"><button class="btn btn-danger" onclick="confirmResetGameStepOne()">Продолжить к подтверждению данных</button></div>`);
 }
 function confirmResetGameStepOne(){
   if(!requireRole('superadmin'))return;
   const value=(document.getElementById('resetGamePhrase')?.value||'').trim();
   if(value!=='СБРОС ИГРЫ')return toast('Подтверждение не совпадает','Введите фразу «СБРОС ИГРЫ» без изменений','danger');
-  openModal('Последнее подтверждение удаления данных',`<div class="warn-banner">Это последний шаг. Все сохранённые данные игры будут удалены, после чего платформа создаст начальную базу. Отменить действие будет невозможно.</div>
-    <div class="form-col"><label>Для окончательного сброса введите точно: УДАЛИТЬ ДАННЫЕ</label><input id="resetDataPhrase" autocomplete="off" placeholder="УДАЛИТЬ ДАННЫЕ"><button class="btn btn-danger" onclick="executeFullGameReset()">Окончательно сбросить игру и данные</button></div>`);
+  openModal('Подтверждение удаления игроков',`<div class="warn-banner">Это последний шаг. Будут удалены только аккаунты с ролью «Игрок». Отменить действие будет невозможно.</div>
+    <div class="form-col"><label>Для окончательного сброса введите точно: УДАЛИТЬ ИГРОКОВ</label><input id="resetDataPhrase" autocomplete="off" placeholder="УДАЛИТЬ ИГРОКОВ"><button class="btn btn-danger" onclick="executeFullGameReset()">Удалить аккаунты игроков</button></div>`);
 }
 function executeFullGameReset(){
   if(!requireRole('superadmin'))return;
   const value=(document.getElementById('resetDataPhrase')?.value||'').trim();
-  if(value!=='УДАЛИТЬ ДАННЫЕ')return toast('Подтверждение не совпадает','Введите фразу «УДАЛИТЬ ДАННЫЕ» без изменений','danger');
+  if(value!=='УДАЛИТЬ ИГРОКОВ')return toast('Подтверждение не совпадает','Введите фразу «УДАЛИТЬ ИГРОКОВ» без изменений','danger');
   closeModal();
-  localStorage.removeItem(STORAGE_KEY);localStorage.removeItem('bpt_current');localStorage.removeItem('bpt_impersonation');
-  location.reload();
+  removePlayerAccounts(DB);save();renderApp();toast('Готово','Аккаунты игроков удалены','success');
 }
 function exportGame(){
   if (!requireRole('superadmin')) return;
@@ -2069,7 +2283,7 @@ function addUser(){
   const corpId = document.getElementById('newUserCorp').value || null;
   if (!id || !name) return toast('Ошибка','Заполните ID и имя','danger');
   if (DB.users[id]) return toast('Ошибка','Пользователь с таким ID уже существует','danger');
-  DB.users[id] = {id, password:id, name, role, corpId, serviceId:null, balance:100000, profession:role==='player'?((document.getElementById('newUserProfession')?.value&&PROFESSION_BY_NAME[document.getElementById('newUserProfession').value])?document.getElementById('newUserProfession').value:PROFESSION_NAMES[0]):null, level:role==='player'?'junior':null, careerProgress:role==='player'?{junior:0,middle:0,senior:0,lastTaskCycle:0}:undefined, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
+  DB.users[id] = {id, password:id, name, role, corpId, serviceId:null, balance:100000, profession:role==='player'?((document.getElementById('newUserProfession')?.value&&PROFESSION_BY_NAME[document.getElementById('newUserProfession').value])?document.getElementById('newUserProfession').value:PROFESSION_NAMES[0]):role==='finance'?'Финансист':null, level:['player','finance'].includes(role)?'junior':null, careerProgress:role==='player'?{junior:0,middle:0,senior:0,lastTaskCycle:0}:undefined, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
   if (corpId && DB.corporations[corpId]) DB.corporations[corpId].members.push(id);
   save(); addNotification('Пользователь создан',`${name} (${id})`,'success'); renderApp();
 }
@@ -2105,7 +2319,7 @@ function pageProjects(){
       <textarea id="cityProjectDescription" placeholder="Описание и цель проекта"></textarea>
       <div class="form-row"><select id="cityProjectOwner"><option value="">Выберите владельца проекта</option>${ownerOptions}</select><select id="cityProjectType">${DB.settings.projectTypes.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></div>
       <input id="cityProjectGrant" type="number" min="0" value="0" placeholder="Запрашиваемый грант, ₽">
-      <input id="cityProjectReward" type="number" min="0" value="10000" placeholder="Награда корпорации за реализацию, ₽">
+      <label>Баллы за завершённый проект <input id="projectPoints" type="number" min="0" value="0"></label><input id="cityProjectReward" type="number" min="0" value="10000" placeholder="Награда корпорации за реализацию, ₽">
       <textarea id="cityProjectStages" placeholder="Этапы проекта — по одному на строку"></textarea>
       <button class="btn btn-secondary" onclick="registerCityProject()">Зарегистрировать проект</button>
       <div class="caption" style="color:var(--muted);">После одобрения регистрации команда проекта сможет отмечать этапы и отправить завершённую работу на финальную проверку.</div>
@@ -2146,7 +2360,8 @@ function registerCityProject(){
   let id; do { id='p'+(DB.seq.proj++); } while(DB.projects[id]);
   const stages=(stagesText?stagesText.split(/\r?\n/):['Подготовка проекта','Согласование','Реализация','Отчёт']).map(x=>x.trim()).filter(Boolean).map(name=>({name,done:false}));
   if(!stages.length) return toast('Ошибка','Добавьте хотя бы один этап проекта','danger');
-  DB.projects[id]={id,name,description,type,ownerId,corpId:owner.corpId,grant,completionReward,status:'pending',stages,investmentBalance:0,grantIssued:false,rewardPaid:false,createdAt:Date.now(),registeredBy:state.user.id};
+  const points=Number(document.getElementById("projectPoints")?.value||0);if(!Number.isSafeInteger(points)||points<0)return toast("Ошибка","Проверьте баллы","danger");
+  DB.projects[id]={id,name,description,type,ownerId,corpId:owner.corpId,grant,points,completionReward,status:'pending',stages,investmentBalance:0,grantIssued:false,rewardPaid:false,createdAt:Date.now(),registeredBy:state.user.id};
   addNotification('Проект зарегистрирован',`Проект «${name}» отправлен на подтверждение администрации`,'success'); save(); renderApp();
 }
 function toggleProjectStage(pid,index,checked){
@@ -2186,86 +2401,44 @@ function reviewCityProject(id,approve){
   save(); renderApp();
 }
 function pageTenders(){
-  const u = state.user;
-  const all = Object.values(DB.tenders).sort((a,b)=>a.cycle-b.cycle || a.title.localeCompare(b.title));
-  const open = all.filter(t=>t.status==='open');
-  const mine = all.filter(t=>t.assignedCorpId === u.corpId || t.assignedCorpId === u.id);
-  const canManage = ['superadmin','service','citybuild_admin','administration_admin'].includes(u.role);
-  return `<div class="card"><h2>🏆 Тендеры</h2>
-    <div class="info-banner">Тендеры выдаются автоматически по 10 в каждом цикле. Возьмите тендер, прикрепите решение, получите вознаграждение после одобрения администрацией.</div>
-    <div class="grid grid-3" style="margin-bottom:20px;">
-      <div class="stat"><div class="stat-label">Всего</div><div class="stat-value">${all.length}</div></div>
-      <div class="stat"><div class="stat-label">Открыто</div><div class="stat-value">${open.length}</div></div>
-      <div class="stat"><div class="stat-label">В работе</div><div class="stat-value">${all.filter(t=>t.status==='taken').length}</div></div>
-    </div>
-    <h3>📌 Открытые тендеры</h3>
-    ${open.length ? open.slice(0,30).map(t => renderTenderCard(t, canManage, u, 'open')).join('') : '<div class="empty">Открытых тендеров нет</div>'}
-    ${canManage ? `<h3 style="margin-top:24px;">🛡 На проверке</h3>
-      ${all.filter(t=>t.status==='submitted').map(t => renderTenderCard(t, canManage, u, 'submitted')).join('') || '<div class="empty">Нет тендеров на проверке</div>'}` : ''}
-    ${mine.length ? `<h3 style="margin-top:24px;">🎯 Мои тендеры</h3>${mine.map(t => renderTenderCard(t, canManage, u, 'mine')).join('')}` : ''}
-  </div>`;
-}
-function renderTenderCard(t, canManage, u, ctx){
-  const isMine = t.assignedCorpId === u.corpId || t.assignedCorpId === u.id;
-  const badge = t.status==='done'?'done':t.status==='submitted'?'pending':t.status==='taken'?'warning':'open';
-  return `<div class="tender-card">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
-      <div style="flex:1;min-width:200px;">
-        <b>${esc(t.title)}</b>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(t.category)} · Цикл ${t.cycle}</div>
-        <div style="font-size:13px;margin-top:6px;">${esc(t.task)}</div>
-        ${t.solution ? `<div style="font-size:12px;margin-top:8px;padding:8px 10px;background:var(--white);border-radius:8px;border-left:3px solid var(--teal);"><b>Решение:</b> ${esc(t.solution)}</div>` : ''}
-      </div>
-      <div style="text-align:right;min-width:130px;">
-        <div style="font-weight:800;color:var(--crimson);font-size:18px;">${money(t.amount)}</div>
-        <span class="badge badge-${badge}">${STATUS_RU[t.status]||t.status}</span>
-      </div>
-    </div>
-    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
-      ${t.status==='open' ? `<button class="btn btn-secondary btn-sm" onclick="applyTender('${t.id}')">Подать заявку</button>` : ''}
-      ${t.status==='taken' && isMine ? `<button class="btn btn-primary btn-sm" onclick="openSolutionForm('${t.id}')">Прикрепить решение</button>` : ''}
-      ${canManage && t.status==='submitted' ? `<button class="btn btn-success btn-sm" onclick="approveTender('${t.id}', true)">✅ Одобрить</button><button class="btn btn-danger btn-sm" onclick="approveTender('${t.id}', false)">❌ Отклонить</button>` : ''}
-    </div>
-  </div>`;
+  const manage=hasRole('tender_admin','superadmin');
+  const tenders=Object.values(DB.tenders).sort((a,b)=>b.cycle-a.cycle);
+  return '<div class="card"><h2>'+(manage?'Заявки на тендеры':'Тендеры')+'</h2>'+tenders.map(t=>{
+    const applicants=t.applicants||[];
+    const legacy=t.applications||[];
+    const closed=t.status==='done';
+    const applied=applicants.some(a=>a.playerId===state.user.id);
+    return `<article class="tender-card"><h3>${esc(t.title)} · ${money(t.amount)}</h3><p>${esc(t.task)}</p>
+      ${manage?`<p>Заявки: ${[...legacy.map(esc),...applicants.map(a=>esc(a.playerId)+' · '+esc(a.corpId))].join(', ')||'пока нет'}</p>`:''}
+      ${closed?'Назначен победитель · '+esc(DB.corporations[t.winnerCorpId]?.name||t.winnerCorpId):
+        manage?`
+          <label>Цена <input type="number" step="0.01" min="0.01" id="price-${t.id}" value="${Number(t.amount)}"></label>
+          <button onclick="manageTender('${t.id}',false)">Сохранить цену</button>
+          <select id="winner-${t.id}"><option value="">Выберите корпорацию</option>${Object.values(DB.corporations).map(c=>`<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.id)})</option>`).join('')}</select>
+          <button onclick="manageTender('${t.id}',true)">Назначить и выплатить</button>`:
+        applied?'Заявка подана':`<button onclick="applyTender('${t.id}')">Подать заявку</button>`}
+      </article>`;
+  }).join('')+'</div>';
 }
 function applyTender(id){
-  const t = DB.tenders[id]; if (!t || t.status !== 'open') return;
-  const u = state.user;
-  const key = u.corpId || u.id;
-  if (!t.applications) t.applications = [];
-  if (!t.applications.includes(key)) t.applications.push(key);
-  t.assignedCorpId = key;
-  t.status = 'taken';
-  save(); toast('Готово','Заявка подана. Тендер взят в работу.','success'); renderApp();
+  const t=DB.tenders[id],u=state.user;
+  if(!requireRole('player','finance')||!t||t.status==='done'||!u.corpId)return;
+  t.applicants??=[];
+  if(!t.applicants.some(a=>a.playerId===u.id))t.applicants.push({playerId:u.id,corpId:u.corpId});
+  save();renderApp();
 }
-function openSolutionForm(id){
-  openModal('Прикрепить решение', `<div class="form-col"><textarea id="tenderSolution" placeholder="Опишите ваше решение..."></textarea><button class="btn btn-primary" onclick="submitTenderSolution('${id}')">Отправить</button></div>`);
-}
-function submitTenderSolution(id){
-  const t = DB.tenders[id]; if (!t) return;
-  const sol = (document.getElementById('tenderSolution').value||'').trim();
-  if (!sol) return toast('Ошибка','Опишите решение','danger');
-  t.solution = sol; t.status = 'submitted'; t.submittedAt = Date.now();
-  addNotification('Тендер на проверке', `Решение по тендеру "${t.title}" ожидает проверки`, 'info');
-  closeModal(); save(); renderApp();
-}
-function approveTender(id, ok){
-  const t = DB.tenders[id]; if (!t || t.status !== 'submitted') return;
-  if (ok){
-    if (!transfer('SYS', t.assignedCorpId, t.amount, 'tender', 'Оплата по тендеру: '+t.title))
-      return toast('Оплата не прошла','Проверьте получателя и сумму тендера','danger');
-    t.status = 'done'; t.winnerCorpId = t.assignedCorpId;
-    addNotification('Тендер одобрен', `${t.assignedCorpId} получил ${money(t.amount)} за тендер "${t.title}"`, 'success');
-  } else {
-    t.status = 'taken'; t.solution = null;
-    addNotification('Тендер отклонён', `Решение по тендеру "${t.title}" отклонено`, 'warning');
+function manageTender(id,award){
+  if(!requireRole('tender_admin','superadmin'))return;
+  const t=DB.tenders[id]; if(!t||t.status==='done')return;
+  const price=Number(document.getElementById('price-'+id).value);
+  if(!Number.isSafeInteger(Math.round(price*100))||price<=0||Math.abs(price*100-Math.round(price*100))>1e-6)return toast('Ошибка','Проверьте цену','danger');
+  if(award){
+    const winner=document.getElementById('winner-'+id).value;
+    if(!DB.corporations[winner]||!transfer('SYS',winner,price,'tender','Оплата тендера '+t.title))return toast('Ошибка','Выберите корпорацию','danger');
+    t.assignedCorpId=t.winnerCorpId=winner;t.status='done';
   }
-  save(); renderApp();
+  t.amount=price;save();renderApp();
 }
-
-/* ============================================================
-   КАРЬЕРА
-============================================================ */
 function pageCareer(){
   const u = state.user;
   const tab = state.careerTab || 'board';
@@ -2274,7 +2447,7 @@ function pageCareer(){
   const pendingInt = myInterviews.filter(i=>i.status==='pending').length;
   const offerCount=Object.values(DB.offers||{}).filter(o=>o.toId===u.id||o.fromId===u.id).filter(o=>['pending','in_progress','completion_submitted'].includes(o.status)).length;
   return `<div class="card">
-    <h2>🎓 КАРЬЕРА — ${esc(u.profession||'БЕЗ ПРОФЕССИИ').toUpperCase()} · ${esc(LEVEL_RU[u.level]||'—').toUpperCase()}</h2>
+    <details><summary>Справочник профессий</summary>${PROFESSION_DEFS.map(p=>`<p><b>${esc(p.name)}</b> · ${esc(p.description)}</p>`).join("")}</details><h2>🎓 КАРЬЕРА — ${esc(u.profession||'БЕЗ ПРОФЕССИИ').toUpperCase()} · ${esc(LEVEL_RU[u.level]||'—').toUpperCase()}</h2>
     ${PROFESSION_BY_NAME[u.profession]?`<div class="info-banner" style="margin-bottom:18px;"><b>${esc(PROFESSION_BY_NAME[u.profession].category||'Профессиональное направление')}</b><br>${esc(PROFESSION_BY_NAME[u.profession].description||'')}${PROFESSION_BY_NAME[u.profession].function?`<br><span style="font-size:12px;">Типовая задача: ${esc(PROFESSION_BY_NAME[u.profession].function)}</span>`:''}</div>`:''}
     <div class="grid grid-3" style="margin-bottom:24px;">
       <div class="stat"><div class="stat-label">Профессия</div><div class="stat-value" style="font-size:18px">${esc(u.profession||'Без профессии')}</div></div>
@@ -2294,11 +2467,11 @@ function pageCareer(){
   </div>`;
 }
 function renderCareerBoard(u){
-  const allUsers = Object.values(DB.users).filter(x => x.id !== u.id && x.role !== 'bank_admin');
+  const allUsers=Object.values(DB.users).filter(x=>x.id!==u.id&&x.corpId&&x.profession&&['player','finance'].includes(x.role)).sort((a,b)=>a.profession.localeCompare(b.profession,'ru')||a.corpId.localeCompare(b.corpId,'ru',{numeric:true}));
   return `<div class="request-interview-panel" style="border-color:var(--crimson);border-left-color:var(--crimson);background:linear-gradient(135deg,#fff5f8 0%,#ffffff 100%)">
     <h3 style="color:var(--crimson)">💼 СОЗДАТЬ ОФФЕР СОТРУДНИКУ</h3>
     <div class="form-row">
-      <select id="offerToId"><option value="">— Кому —</option>${allUsers.map(x => `<option value="${x.id}">${esc(x.name)} (${x.id})</option>`).join('')}</select>
+      <label>Должность и компания<select id="offerToId"><option value="">Выберите сотрудника</option>${allUsers.map(x=>`<option value="${esc(x.id)}">${esc(x.profession)} · ${esc(DB.corporations[x.corpId]?.name||x.corpId)} (${esc(x.id)})</option>`).join('')}</select></label>
       <input id="offerSalary" type="number" min="1" placeholder="Оплата за оффер ₽">
     </div>
     <div class="form-col" style="margin-bottom:12px;"><textarea id="offerMessage" placeholder="Опишите предложение и ожидаемый результат..."></textarea></div>
@@ -2330,7 +2503,7 @@ function renderOfferCard(o, type){
       : `<div style="display:flex;align-items:flex-start;gap:8px;padding:7px 0;font-size:13px;${t.done?'color:var(--success);':''}"><span>${t.done?'✅':'▫️'}</span><span>${esc(t.title)}</span></div>`;
   }).join('')}</div>`:'';
   return `<div class="offer-card ${sourceClass}">
-    <div class="offer-header"><div><div class="offer-title">${isReceived?`От: ${esc(sender?.name||o.fromId)}`:`Кому: ${esc(receiver?.name||o.toId)}`}</div><div class="offer-meta">Оплата: ${money(o.salary)} · ${new Date(o.createdAt).toLocaleString('ru-RU')}</div></div>
+    <div class="offer-header"><div><div class="offer-title">${isReceived?`От: ${esc(sender?.name||o.fromId)}`:`Кому: ${esc(o.position?[o.position,o.employer,o.toId].filter(Boolean).join(' · '):(receiver?.name||o.toId))}`}</div><div class="offer-meta">Оплата: ${money(o.salary)} · ${new Date(o.createdAt).toLocaleString('ru-RU')}</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;"><span class="offer-source-badge ${sourceBadgeClass}">${sourceLabel}</span><span class="badge badge-${o.status==='completed'?'done':o.status==='rejected'?'danger':o.status==='completion_submitted'?'pending':o.status==='in_progress'?'warning':'open'}">${esc(offerStatusLabel(o))}</span></div></div>
     <div class="offer-msg">${esc(o.message)}</div>
     ${isReceived&&o.status==='pending'?`<div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="handleOffer('${o.id}',true)">Принять</button><button class="btn btn-danger btn-sm" onclick="handleOffer('${o.id}',false)">Отклонить</button></div>`:''}
@@ -2347,12 +2520,12 @@ function submitOffer(){
   const u=state.user, toId=document.getElementById('offerToId')?.value;
   const salary=Number(document.getElementById('offerSalary')?.value);
   const message=(document.getElementById('offerMessage')?.value||'').trim();
-  if(!toId||!DB.users[toId])return toast('Ошибка','Выберите получателя','danger');
+  if(!DB.users[toId]?.corpId||!DB.users[toId]?.profession||!['finance','player'].includes(DB.users[toId].role))return toast('Ошибка','Выберите должность и компанию','danger');
   if(toId===u.id)return toast('Ошибка','Нельзя отправить оффер самому себе','danger');
   if(!Number.isFinite(salary)||salary<=0)return toast('Ошибка','Укажите положительную сумму оплаты','danger');
   if(!message)return toast('Ошибка','Опишите предложение','danger');
   const id='off'+(DB.seq.offer++);
-  DB.offers[id]={id,fromId:u.id,toId,salary:Math.round(salary*100)/100,message,status:'pending',createdAt:Date.now()};
+  DB.offers[id]={id,fromId:u.id,toId,position:DB.users[toId].profession,employer:DB.corporations[DB.users[toId].corpId]?.name,salary:Math.round(salary*100)/100,message,status:'pending',createdAt:Date.now()};
   addNotification('Новый оффер',`${u.name} отправил(а) вам предложение`, 'info', toId);
   save(); toast('Готово','Оффер отправлен','success'); state.careerTab='offers'; renderApp();
 }
@@ -2417,7 +2590,8 @@ function renderJobsForLevel(u){
   const level=u.level||'junior';
   const completed=Number(u.careerProgress?.[level]||0);
   const already=Object.values(DB.jobs).find(j=>j.isCareerCycleTask&&j.takenBy===u.id&&Number(j.cycle)===Number(DB.cycles.current));
-  const templates=Object.values(DB.jobs).filter(j=>j.isTemplate&&j.profession===u.profession&&j.level===level).sort((a,b)=>(a.templateIndex||0)-(b.templateIndex||0));
+  const used=new Set(Object.values(DB.jobs).filter(j=>j.takenBy===u.id).map(j=>j.templateId));
+  const templates=Object.values(DB.jobs).filter(j=>!used.has(j.id)&&j.isTemplate&&j.profession===u.profession&&j.level===level).sort((a,b)=>(a.templateIndex||0)-(b.templateIndex||0));
   const progress=`<div class="info-banner">Уровень: <b>${LEVEL_RU[level]}</b>. Подтверждено заданий этого уровня: <b>${completed}/2</b>. За один цикл можно выбрать только одно задание. После двух подтверждений уровень повысится автоматически.</div>`;
   if(already) return progress+`<div class="info-banner">В цикле ${DB.cycles.current} вы уже выбрали задание «${esc(already.title)}». Завершите его и дождитесь проверки; второе задание в этом цикле выбрать нельзя.</div>`;
   if(!templates.length) return progress+'<div class="empty">Для вашей профессии нет заданий этого уровня</div>';
@@ -2425,12 +2599,13 @@ function renderJobsForLevel(u){
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><b style="color:var(--crimson);">${money(j.reward)}</b><button class="btn btn-secondary btn-sm" onclick="takeJob('${j.id}')">Выбрать задание</button></div></div>`).join('');
 }
 function takeJob(templateId){
-  if(!requireRole('player')) return;
+  if(!requireRole('player','finance')) return;
   const u=state.user,template=DB.jobs[templateId];
   if(!template||!template.isTemplate) return toast('Задание недоступно','Не найдено задание из списка вашего уровня','warning');
   const level=u.level||'junior';
   if(!DB.cycles.current) return toast('Цикл не запущен','Выбирать задания можно после запуска цикла','warning');
   if(template.profession!==u.profession||template.level!==level) return toast('Недоступно','Можно выбирать задания только своей профессии и текущего уровня','danger');
+  if(Object.values(DB.jobs).some(j=>j.templateId===templateId&&j.takenBy===u.id&&['taken','submitted','done'].includes(j.status)))return toast('Задание уже выбрано','Выберите другое задание','warning');
   const already=Object.values(DB.jobs).some(j=>j.isCareerCycleTask&&j.takenBy===u.id&&Number(j.cycle)===Number(DB.cycles.current));
   if(already) return toast('Лимит цикла','В этом цикле вы уже выбрали одно задание','warning');
   let id; do{id='careerjob_'+(DB.seq.job++)+'_'+u.id+'_'+DB.cycles.current;}while(DB.jobs[id]);
@@ -2600,7 +2775,18 @@ function pageShop(){
   </div>`;
 }
 function buyBuilding(id){
-  const u = state.user; const b = DB.shop.buildings[id]; if (!b) return;
+  if(!requireRole("player","finance")||!DB.shop.buildings[id])return;
+  DB.purchaseRequests??=[];
+  if(DB.purchaseRequests.some(a=>a.ownerId===state.user.id&&a.itemId===id&&a.status==="pending"))return toast("Заявка уже подана","Дождитесь решения департамента","warning");
+  const item=DB.shop.buildings[id];
+  DB.purchaseRequests.push({id:"buy"+(DB.seq.bld++),itemId:id,item:{name:item.name,type:item.type,price:item.price,size:item.size},ownerId:state.user.id,status:"pending"});
+  save();toast("Заявка подана","Покупку рассмотрит департамент градостроительства","success");renderApp();
+}
+function reviewPurchase(id,approve){
+  if(!requireRole('superadmin','citybuild_admin'))return;
+  const a=DB.purchaseRequests?.find(a=>a.id===id); if(!a||a.status!=='pending')return;
+  if(!approve){a.status='rejected';addNotification('Покупка отклонена',a.item.name,'warning',a.ownerId);save();renderApp();return;}
+  const u=DB.users[a.ownerId],b=a.item;if(!u)return toast('Ошибка','Владелец недоступен','danger');
   const payFrom = u.role === 'finance' && u.corpId ? u.corpId : u.id;
   if (transfer(payFrom, 's_shop', b.price, 'buy', 'Покупка: '+b.name)) {
     const inst = {id:'b'+(DB.seq.bld++), name:b.name, price:b.price, size:b.size, type:b.type, ownerId:u.id};
@@ -2608,6 +2794,7 @@ function buyBuilding(id){
     if (!u.inventory.buildings) u.inventory.buildings = [];
     u.inventory.buildings.push(inst);
     if(!DB.buildings) DB.buildings={}; DB.buildings[inst.id]=inst;
+    a.status='approved';addNotification('Нужно поставить дом',b.name+' · Выберите участок на карте','info',u.id);
     addNotification('Покупка', `${u.name} купил(а) "${b.name}"`, 'success');
     save(); renderApp();
   } else toast('Ошибка','Недостаточно средств','danger');
@@ -2629,10 +2816,9 @@ function buyProduct(id){
 ============================================================ */
 function pageMyBuildings(){
   const u = state.user;
-  const buildings = u.inventory?.buildings || [];
-  const corpBuildings = u.corpId ? (DB.corporations[u.corpId].members||[]).flatMap(mid => DB.users[mid]?.inventory?.buildings||[]) : [];
-  const shown = u.role === 'finance' ? corpBuildings : buildings;
+  const shown=getAllBuildings().filter(b=>!b.cityOwned&&canManageBuilding(u,b));
   return `<div class="card"><h2>🏗 ${u.role === 'finance' ? 'Здания корпорации' : 'Мои здания'}</h2>
+    ${shown.some(b=>!DB.mapTiles.some(t=>t.buildingId===b.id))?'<div class="warn-banner">Нужно поставить дом на карту. После согласования он начнёт приносить доход.</div>':''}
     ${shown.length ? `<div class="grid grid-2">${shown.map(b => {
       const inc = buildingIncome(b);
       return `<div class="shop-card"><div><b>${esc(b.name)}</b><div style="font-size:12px;color:var(--muted);margin-top:4px;">ID: ${esc(b.id)}</div>
@@ -2736,11 +2922,9 @@ function placeBuildingOnTile(x,y){
   const inventory=holder?.inventory?.buildings||[];
   const index=inventory.findIndex(b=>b.id===action.buildingId);
   if(index<0||DB.mapTiles.some(t=>t.buildingId===action.buildingId))return toast('Здание недоступно','Обновите список доступного имущества','danger');
-  const b=inventory.splice(index,1)[0];
-  if(!b.ownerId)b.ownerId=holder.id;
-  if(!DB.buildings)DB.buildings={};DB.buildings[b.id]=b;tile.buildingId=b.id;b.tileX=x;b.tileY=y;
-  if(b.placedAtCycle===undefined)b.placedAtCycle=Number(DB.cycles.current)||0;
-  state.mapAction=null;save();toast('Готово',`«${b.name}» размещено на клетке ${x+1}, ${y+1}`,'success');renderApp();
+  if(DB.placementApplications.some(a=>a.buildingId===action.buildingId&&a.status==='pending'))return toast('Заявка уже подана','Дождитесь решения департамента','warning');
+  DB.placementApplications.push({id:'pl'+(DB.seq.bld++),buildingId:action.buildingId,buildingName:inventory[index].name,ownerId:state.user.id,status:'pending',createdAt:Date.now(),requestedTile:{x,y,mapId:state.activeMap||1}});
+  state.mapAction=null;save();toast('Заявка подана','Департамент проверит выбранный участок','success');renderApp();
 }
 function startBuildingMove(){
   if(!requireRole('player','finance','superadmin'))return;
@@ -2752,7 +2936,7 @@ function requestBuildingMove(buildingId,toX,toY){
   if(!b||!canManageBuilding(u,b)||!from||!to||to.buildingId||to.type==='park')return toast('Нельзя перенести','Проверьте владение зданием и доступность клетки','danger');
   if(DB.buildingMoveApplications.some(a=>a.buildingId===buildingId&&a.status==='pending'))return toast('Заявка существует','По этому зданию уже рассматривается перенос','warning');
   const id='mv'+(DB.seq.move++);
-  DB.buildingMoveApplications.push({id,buildingId,buildingName:b.name,ownerId:u.id,from:{mapId:Number(from.mapId||1),x:from.x,y:from.y},to:{mapId:Number(to.mapId||1),x:to.x,y:to.y},status:'pending',createdAt:Date.now()});
+  DB.buildingMoveApplications.push({id,buildingId,buildingName:b.name,ownerId:u.id,buildingOwnerId:b.ownerId,from:{mapId:Number(from.mapId||1),x:from.x,y:from.y},to:{mapId:Number(to.mapId||1),x:to.x,y:to.y},status:'pending',createdAt:Date.now()});
   state.mapAction=null;addNotification('Заявка на перенос здания',`${u.name} запросил перенос «${b.name}»`, 'info');save();toast('Заявка отправлена','Департамент градостроительства должен одобрить перенос','success');renderApp();
 }
 function pageBuildingMoveApplications(){
@@ -2762,12 +2946,23 @@ function pageBuildingMoveApplications(){
   ${apps.length?apps.map(a=>`<div class="list-item"><div style="flex:1;min-width:220px;"><b>${esc(a.buildingName||a.buildingId)}</b><div style="font-size:12px;color:var(--muted);">Заявитель: ${esc(DB.users[a.ownerId]?.name||a.ownerId)} · ${new Date(a.createdAt).toLocaleString('ru-RU')}</div><div style="font-size:12px;margin-top:5px;">От: (${a.from?.x+1}, ${a.from?.y+1}) → К: (${a.to?.x+1}, ${a.to?.y+1})</div></div><span class="badge badge-${a.status==='approved'?'done':a.status==='rejected'?'danger':'pending'}">${STATUS_RU[a.status]||a.status}</span>${a.status==='pending'?`<div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="reviewBuildingMoveApplication('${a.id}',true)">Одобрить перенос</button><button class="btn btn-danger btn-sm" onclick="reviewBuildingMoveApplication('${a.id}',false)">Отклонить</button></div>`:''}</div>`).join(''):'<div class="empty">Заявок на перенос пока нет</div>'}
   </div>`;
 }
+function closeMovesOnSale(buildingId){
+  for(const a of DB.buildingMoveApplications||[]){
+    if(a.buildingId!==buildingId||a.status!=='pending')continue;
+    a.status='rejected';a.reviewedAt=Date.now();
+    addNotification('Заявка на перенос закрыта','Здание сменило владельца','info',a.ownerId);
+  }
+}
 function reviewBuildingMoveApplication(id,approve){
   if(!requireRole('citybuild_admin','superadmin'))return;
   const a=DB.buildingMoveApplications.find(x=>x.id===id);if(!a||a.status!=='pending')return;
   const b=findBuildingById(a.buildingId),from=DB.mapTiles.find(t=>t.buildingId===a.buildingId),to=DB.mapTiles.find(t=>Number(t.mapId||1)===Number(a.to?.mapId||a.from?.mapId||1)&&t.x===a.to?.x&&t.y===a.to?.y);
   if(approve){
-    if(!b||!from||!to||to.buildingId||to.type==='park')return toast('Перенос невозможен','Исходное или целевое место изменилось. Проверьте карту.','danger');
+    if(!b||b.cityOwned||!canManageBuilding(DB.users[a.ownerId],b)||(a.buildingOwnerId&&b.ownerId!==a.buildingOwnerId)){
+      a.status='rejected';a.reviewedAt=Date.now();a.reviewedBy=state.user.id;
+      save();toast('Заявка закрыта','Владелец или право на перенос изменились','warning');renderApp();return;
+    }
+    if(!from||!to||to.buildingId||to.type==='park')return toast('Перенос невозможен','Исходное или целевое место изменилось. Проверьте карту.','danger');
     from.buildingId=null;to.buildingId=b.id;b.tileX=to.x;b.tileY=to.y;
     if(b.placedAtCycle===undefined)b.placedAtCycle=Number(DB.cycles.current)||0;
     a.status='approved';addNotification('Перенос одобрен',`Здание «${b.name}» перенесено`, 'success',a.ownerId);
@@ -2794,7 +2989,7 @@ function pageBank(){
   </div>
   <div class="card bank-card"><h2>💸 Перевод другому игроку</h2>
     <div class="bank-hero-sub">Перевести средства можно на личный счёт любого другого игрока. Сумма списывается с вашего баланса и фиксируется в истории транзакций.</div>
-    <div class="form-col"><label>Получатель</label><select id="playerBankRecipient"><option value="">Выберите игрока</option>${Object.values(DB.users).filter(x=>x.role==='player'&&x.id!==u.id).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(x=>`<option value="${esc(x.id)}">${esc(x.name)} · ${esc(x.id)}</option>`).join('')}</select><label>Сумма, ₽</label><input id="playerBankAmount" type="number" min="1" step="1" placeholder="Например, 5000"><label>Комментарий к переводу</label><input id="playerBankPurpose" placeholder="Например, возврат долга"><button class="btn btn-bank" onclick="playerBankTransfer()">Перевести игроку</button></div>
+    <div class="form-col"><label>Получатель</label><select id="playerBankRecipient"><option value="">Выберите игрока</option>${Object.values(DB.users).filter(x=>x.role==='player'&&x.id!==u.id).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(x=>`<option value="${esc(x.id)}">${esc(x.name)} · ${esc(x.id)}</option>`).join('')}</select><label>Сумма, ₽</label><input id="playerBankAmount" type="number" min="0.01" step="0.01" placeholder="Например, 5000"><label>Комментарий к переводу</label><input id="playerBankPurpose" placeholder="Например, возврат долга"><button class="btn btn-bank" onclick="playerBankTransfer()">Перевести игроку</button></div>
   </div>
   <div class="grid grid-2">
     <div class="card bank-card"><h2>💰 Оформить кредит</h2>
@@ -2809,7 +3004,7 @@ function pageBank(){
       ${myLoans.length ? myLoans.map(l => `<div class="loan-item bank-loan"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;"><div>
         <b>${money(l.amount)}</b> · ${l.term} цикл(ов)
         <div style="font-size:12px;color:var(--muted);margin-top:4px;">Цель: ${esc(l.purpose)}</div>
-        <div style="font-size:12px;color:var(--muted);">Осталось вернуть: ${money(l.remaining)}</div>
+        <div style="font-size:12px;color:var(--muted);">Ставка за цикл: ${Number(l.rate)||0}% · Начислено процентов: ${money(l.interest??(l.total-l.amount))} · Осталось вернуть: ${money(l.remaining)}</div>
       </div><span class="badge badge-${l.status==='active'?'done':l.status==='pending'?'pending':l.status==='rejected'?'danger':'info'}">${STATUS_RU[l.status]||l.status}</span></div></div>`).join('') : '<div class="empty">Кредитов нет</div>'}
     </div>
   </div>`;
@@ -2837,8 +3032,8 @@ function requestLoan(){
   if (!purpose) return toast('Ошибка','Укажите цель','danger');
   const id = 'ln' + (DB.seq.loan++);
   const rate = DB.settings.loanRatePct;
-  const total = Math.round(amount * (1 + rate/100));
-  DB.loans[id] = {id, userId: u.id, amount, rate, term, total, remaining: total, purpose, status: 'pending', createdAt: Date.now(), approvedCycle: DB.cycles.current};
+  const total = amount;
+  DB.loans[id] = {id, userId: u.id, amount, rate, term, total, compound:true, interest:0, remaining: total, purpose, status: 'pending', createdAt: Date.now(), approvedCycle: DB.cycles.current};
   addNotification('Заявка на кредит', `${u.name} запросил ${money(amount)} на ${term} цикл(ов)`, 'info');
   save(); renderApp();
 }
@@ -2889,7 +3084,7 @@ function pageBankLoans(){
       return `<div class="loan-item bank-loan"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;"><div>
         <b>${esc(u?.name||l.userId)}</b> — ${money(l.amount)} на ${l.term} цикл(ов)
         <div style="font-size:12px;color:var(--muted);margin-top:4px;">Цель: ${esc(l.purpose)}</div>
-        <div style="font-size:12px;color:var(--muted);">Ставка: ${l.rate}% · К возврату: ${money(l.total||l.amount)} · Осталось: ${money(l.remaining)}</div>
+        <div style="font-size:12px;color:var(--muted);">Ставка за цикл: ${l.rate}% · Начислено процентов: ${money(l.interest??(l.total-l.amount))} · К возврату: ${money(l.total||l.amount)} · Осталось: ${money(l.remaining)}</div>
       </div><span class="badge badge-${l.status==='active'?'done':l.status==='pending'?'pending':l.status==='rejected'?'danger':'info'}">${STATUS_RU[l.status]||l.status}</span></div>
       ${tab==='pending' ? `<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="approveLoan('${l.id}', true)">✅ Одобрить</button><button class="btn btn-danger btn-sm" onclick="approveLoan('${l.id}', false)">❌ Отклонить</button></div>` : ''}
       ${tab==='active' ? `<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;"><button class="btn btn-bank btn-sm" onclick="closeLoan('${l.id}')">💰 Погасить</button></div>` : ''}
@@ -2902,6 +3097,7 @@ function approveLoan(id, ok){
   const l = DB.loans[id]; if (!l || l.status !== 'pending') return;
   if (ok){
     if (!transfer('s_bank', l.userId, l.amount, 'loan', 'Выдача кредита #'+id)) return toast('Ошибка','В банке недостаточно средств','danger');
+    DB.transactions[0].loanId=id;
     l.status = 'active'; l.approvedAt = Date.now(); l.approvedCycle = DB.cycles.current;
     addNotification('Кредит одобрен', `${DB.users[l.userId]?.name} получил кредит ${money(l.amount)}`, 'success');
   } else {
@@ -2914,6 +3110,7 @@ function closeLoan(id){
   if (!requireRole('bank_admin','superadmin')) return;
   const l = DB.loans[id]; if (!l || l.status !== 'active') return;
   if (!transfer(l.userId, 's_bank', l.remaining, 'loan_repay', 'Погашение кредита #'+id)) return toast('Ошибка','У клиента недостаточно средств','danger');
+  DB.transactions[0].loanId=id;
   l.status = 'paid'; l.paidAt = Date.now(); l.remaining = 0;
   addNotification('Кредит погашен', `${DB.users[l.userId]?.name} погасил кредит`, 'success');
   save(); renderApp();
@@ -2957,33 +3154,40 @@ function setBankRate(){
   addNotification('Ставка изменена', `Новая ставка: ${v}%`, 'bank'); save(); renderApp();
 }
 function pageBankTransactions(){
+  const transfers=new Set(DB.transactions.filter(t=>t.type==='bank_transfer').map(t=>t.id));
   return `<div class="card bank-card"><h2>💳 Транзакции банка</h2>
     <div class="table-wrap"><table><thead><tr><th>Дата</th><th>От</th><th>Кому</th><th>Описание</th><th>Сумма</th></tr></thead><tbody>
-      ${DB.transactions.filter(t=>t.from==='s_bank'||t.to==='s_bank').slice(0,100).map(t=>`<tr><td>${new Date(t.ts).toLocaleString('ru-RU')}</td><td>${esc(t.from)}</td><td>${esc(t.to)}</td><td>${esc(t.desc)}</td><td style="font-weight:700;">${money(t.amount)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Нет транзакций</td></tr>'}
+      ${DB.transactions.filter(t=>t.from==='s_bank'||t.to==='s_bank'||transfers.has(t.id)||transfers.has(t.reversalOf)).slice(0,100).map(t=>`<tr><td>${new Date(t.ts).toLocaleString('ru-RU')}</td><td>${esc(t.from)}</td><td>${esc(t.to)}</td><td>${esc(t.desc)}</td><td style="font-weight:700;">${money(t.amount)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Нет транзакций</td></tr>'}
     </tbody></table></div>
   </div>`;
 }
 function renderBankRecipientOptions(){
   const corps=Object.values(DB.corporations).map(c=>`<option value="${c.id}">Корпорация · ${esc(c.name)} (${c.id})</option>`).join('');
-  const players=Object.values(DB.users).filter(u=>u.role==='player').map(u=>`<option value="${u.id}">Игрок · ${esc(u.name)} (${u.id})</option>`).join('');
+  const players=Object.values(DB.users).filter(u=>['player','finance','investor'].includes(u.role)).map(u=>`<option value="${u.id}">Игрок · ${esc(u.name)} (${u.id})</option>`).join('');
   const services=Object.values(DB.services).map(s=>`<option value="${s.id}">Служба · ${esc(s.name)} (${s.id})</option>`).join('');
   return `<option value="">Выберите получателя</option><optgroup label="Корпорации">${corps}</optgroup><optgroup label="Игроки">${players}</optgroup><optgroup label="Службы">${services}</optgroup>`;
 }
 function pageBankTransfers(){
-  return `<div class="card bank-card"><h2>💸 Переводы со счёта банка</h2>
-    <div class="bank-hero-sub">Доступны переводы корпорациям, игрокам и городским службам. Средства списываются со счёта банка.</div>
-    <div class="bank-stats"><div class="bank-stat"><div class="lbl">Доступный баланс</div><div class="val">${money(getLedgerBalance('s_bank'))}</div></div><div class="bank-stat"><div class="lbl">Всего переводов банка</div><div class="val">${DB.transactions.filter(t=>t.from==='s_bank'&&t.type==='bank_transfer').length}</div></div></div>
-    <div class="form-col"><label>Кому перевести</label><select id="bankRecipient">${renderBankRecipientOptions()}</select><label>Сумма перевода, ₽</label><input id="bankTransferAmount" type="number" min="1" step="1" placeholder="Например, 50000"><label>Назначение платежа</label><textarea id="bankTransferPurpose" placeholder="Укажите причину или назначение перевода"></textarea><button class="btn btn-bank btn-lg" onclick="performBankTransfer()">Выполнить перевод</button></div>
+  return `<div class="card bank-card"><h2>💸 Банковские переводы</h2>
+    <div class="bank-hero-sub">Доступны переводы корпорациям, игрокам и городским службам. Выберите счёт списания.</div>
+    <div class="bank-stats"><div class="bank-stat"><div class="lbl">Доступный баланс</div><div class="val" id="bankSourceBalance">—</div></div><div class="bank-stat"><div class="lbl">Всего переводов банка</div><div class="val">${DB.transactions.filter(t=>t.type==='bank_transfer'&&!t.reversedAt).length}</div></div></div>
+    <div class="form-col"><label>Счёт списания</label><select id="bankSource" onchange="updateBankSourceBalance()"><option value="">Выберите счёт списания</option><option value="s_bank">Банк</option>${Object.values(DB.corporations).concat(Object.values(DB.users).filter(u=>["player","finance","investor"].includes(u.role))).map(a=>`<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join("")}</select><label>Кому перевести</label><select id="bankRecipient">${renderBankRecipientOptions()}</select><label>Сумма перевода, ₽</label><input id="bankTransferAmount" type="number" min="0.01" step="0.01" placeholder="Например, 50000"><label>Назначение платежа</label><textarea id="bankTransferPurpose" placeholder="Укажите причину или назначение перевода"></textarea><button class="btn btn-bank btn-lg" onclick="performBankTransfer()">Выполнить перевод</button></div>
   </div>`;
+}
+function updateBankSourceBalance(){
+  const source=document.getElementById('bankSource').value;
+  document.getElementById('bankSourceBalance').textContent=source?money(getLedgerBalance(source)):'—';
 }
 function performBankTransfer(){
   if(!requireRole('bank_admin','superadmin')) return;
   const to=document.getElementById('bankRecipient')?.value;
   const amount=Number(document.getElementById('bankTransferAmount')?.value);
   const purpose=(document.getElementById('bankTransferPurpose')?.value||'').trim();
-  if(!to||!getLedgerAccount(to)||['SYS','s_bank'].includes(to)||!Number.isFinite(amount)||amount<=0||!purpose) return toast('Ошибка','Выберите получателя, укажите сумму и назначение','danger');
-  if(!transfer('s_bank',to,amount,'bank_transfer','Банковский перевод: '+purpose)) return toast('Ошибка','На счёте банка недостаточно средств','danger');
-  addNotification('Поступление из банка',`${money(amount)} · ${purpose}`,'success');
+  const from=document.getElementById('bankSource')?.value;
+  if(!from||from!=='s_bank' && !DB.corporations[from] && !['player','finance','investor'].includes(DB.users[from]?.role)) return toast('Ошибка','Недоступный счёт списания','danger');
+  if(!to||from===to||(!DB.corporations[to]&&!DB.services[to]&&!['player','finance','investor'].includes(DB.users[to]?.role))||!Number.isFinite(amount)||amount<=0||!purpose) return toast('Ошибка','Выберите получателя, укажите сумму и назначение','danger');
+  if(!transfer(from,to,amount,'bank_transfer','Банковский перевод: '+purpose)) return toast('Ошибка','На счёте списания недостаточно средств','danger');
+  addNotification('Банковский перевод',`${from} → ${to} · ${money(amount)} · ${purpose}`,'success',to);
   toast('Перевод выполнен',`Получатель: ${to} · ${money(amount)}`,'success'); save(); renderApp();
 }
 function pageTransactionsAdmin(){
@@ -2994,19 +3198,45 @@ function pageTransactionsAdmin(){
     </tbody></table></div>
   </div>`;
 }
-function cancelTransaction(id){
-  if(!requireRole('superadmin'))return;
-  const t=DB.transactions.find(x=>String(x.id)===String(id));if(!t||t.reversedAt||t.reversalOf||t.type==='reversal')return toast('Недоступно','Эта транзакция уже отменена или является обратной','warning');
-  if(!confirm(`Отменить транзакцию ${t.id} на ${money(t.amount)}?`))return;
-  const amount=Number(t.amount)||0;if(amount<=0)return toast('Ошибка','У транзакции некорректная сумма','danger');
-  // Reversal is force-applied so even a spent transfer can be cancelled and reconciled.
-  if(t.to!=='SYS'&&!getLedgerAccount(t.to))return toast('Ошибка','Не найден счёт получателя для обратной операции','danger');
-  if(t.from!=='SYS'&&!getLedgerAccount(t.from))return toast('Ошибка','Не найден счёт отправителя для обратной операции','danger');
+function loanForTransaction(t){
+  const legacyId=t.desc?.match(/^(?:Выдача кредита|Погашение кредита) #(.+)$/)?.[1];
+  if(t.loanId||legacyId)return DB.loans[t.loanId||legacyId];
+  // В старых автоматических платежах номер договора отсутствовал.
+  const possible=Object.values(DB.loans).filter(l=>l.userId===t.from&&l.approvedAt&&l.approvedAt<=t.ts&&(!l.paidAt||l.paidAt>=t.ts));
+  return possible.length===1?possible[0]:null;
+}
+function reverseLedgerEntry(t){
+  const amount=Number(t.amount);
   if(t.to!=='SYS')adjustLedgerAccount(t.to,-amount,true);
   if(t.from!=='SYS')adjustLedgerAccount(t.from,amount,true);
   t.reversedAt=Date.now();t.reversedBy=state.user.id;
   addTx(t.to||'SYS',t.from||'SYS',amount,'reversal','Отмена транзакции '+t.id+': '+(t.desc||''));
   DB.transactions[0].reversalOf=t.id;
+}
+function cancelTransaction(id){
+  if(!requireRole('superadmin'))return;
+  const t=DB.transactions.find(x=>String(x.id)===String(id));
+  if(!t||t.reversedAt||t.reversalOf||t.type==='reversal')return toast('Недоступно','Операция уже отменена','warning');
+  const amount=Number(t.amount);
+  if(!Number.isFinite(amount)||amount<=0||!getLedgerAccount(t.from)||!getLedgerAccount(t.to))return toast('Ошибка','Проверьте счета и сумму операции','danger');
+  const credit=t.type==='loan'||t.type==='loan_repay';
+  const loan=credit?loanForTransaction(t):null;
+  if(credit&&(!loan||!['active','paid'].includes(loan.status)))return toast('Отмена невозможна','Не удалось однозначно определить действующий кредит для этой операции','warning');
+  let payments=[];
+  if(t.type==='loan'){
+    payments=DB.transactions.filter(p=>p.type==='loan_repay'&&!p.reversedAt&&p.from===loan.userId&&loanForTransaction(p)===loan);
+    const paid=payments.reduce((sum,p)=>sum+Math.round(p.amount*100),0);
+    if(paid!==Math.round((loan.total-loan.remaining)*100))return toast('Требуется сверка','История платежей не совпадает с остатком кредита. Балансы сохранены.','warning');
+  }
+  const detail=payments.length?' Платежи по договору также будут возвращены: '+money(payments.reduce((sum,p)=>sum+p.amount,0))+'.':'';
+  if(!confirm(`Отменить транзакцию ${t.id} на ${money(amount)}?${detail}`))return;
+  for(const p of payments)reverseLedgerEntry(p);
+  reverseLedgerEntry(t);
+  if(t.type==='loan'){
+    loan.status='cancelled';loan.remaining=0;loan.cancelledAt=Date.now();
+  }else if(t.type==='loan_repay'){
+    loan.status='active';loan.remaining=Math.round((Number(loan.remaining)+amount)*100)/100;delete loan.paidAt;
+  }
   (DB.fines||[]).forEach(f=>{if(f.transactionId===t.id){f.status='cancelled';f.cancelledAt=Date.now();f.cancelledBy=state.user.id;}});
   addNotification('Транзакция отменена',`${t.id}: ${money(amount)}. Создана обратная операция.`,'warning');save();renderApp();
 }
@@ -3118,7 +3348,7 @@ function pageInvest(){
   const corps=Object.values(DB.corporations),projects=Object.values(DB.projects).filter(p=>p.status==='active');
   const u=state.user;
   return `<div class="card"><h2>💼 Инвестиции</h2><div class="grid grid-2" style="margin-bottom:20px;"><div class="stat"><div class="stat-label">Доступно для инвестиций</div><div class="stat-value">${money(getUserDisplayedBalance(u))}</div></div><div class="stat"><div class="stat-label">Начисление за цикл</div><div class="stat-value">20 000 ₽</div></div></div>
-    <div class="info-banner">Каждый инвестор получает 20 000 ₽ после завершения каждого цикла. Средства можно вложить в любую корпорацию или в любой действующий проект.</div>
+    <div class="info-banner">Каждый инвестор получает ${money(DB.settings.investorCycleAllowance??20000)} при запуске каждого цикла. Средства можно вложить в любую корпорацию или в любой действующий проект.</div>
     <h3>Корпорации (${corps.length})</h3>${corps.map(c=>`<div class="list-item"><div><b>${esc(c.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(c.id)} · Баланс: ${money(c.balance)}</div></div><button class="btn btn-primary btn-sm" onclick="investInTarget('corp','${c.id}')">Инвестировать</button></div>`).join('')}
     <h3 style="margin-top:24px;">Проекты (${projects.length})</h3>${projects.map(p=>`<div class="list-item"><div><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(p.type)} · ${esc(p.id)} · Инвестиции: ${money(p.investmentBalance||0)}</div></div><button class="btn btn-primary btn-sm" onclick="investInTarget('project','${p.id}')">Инвестировать в проект</button></div>`).join('')||'<div class="empty">Нет действующих проектов для инвестиций</div>'}
   </div>`;
@@ -3175,13 +3405,40 @@ function renderAccountOptions(selected){
   Object.values(DB.users).forEach(u=>opts.push({id:u.id, name:u.name+' ('+u.id+')'}));
   return opts.map(o => `<option value="${o.id}" ${o.id===selected?'selected':''}>${esc(o.name)}</option>`).join('');
 }
+function isBudgetDelegate(u){
+  return u?.role==='player'&&!!u.corpId&&DB.corporations[u.corpId]?.budgetDelegate===u.id;
+}
+function setBudgetDelegate(corpId){
+  if(!requireRole('superadmin'))return;
+  const c=DB.corporations[corpId];if(!c)return;
+  const id=document.getElementById('delegate-'+corpId)?.value||'';
+  if(id&&(DB.users[id]?.role!=='player'||DB.users[id]?.corpId!==corpId))return toast('Ошибка','Выберите участника команды','danger');
+  c.budgetDelegate=id||null;save();renderApp();
+}
+function transferSources(u){
+  const budgets={administration_admin:'s1',citybuild_admin:'s2',career_head:CAREER_SERVICE_ID,
+    career_admin:CAREER_SERVICE_ID,media_admin:MEDIA_SERVICE_ID,science_admin:'s_science',
+    shop_admin:'s_shop',bank_admin:'s_bank',inspector:'s6',investor_admin:'s5',tender_admin:'SYS'};
+  if(u.role==='superadmin')return [...Object.keys(DB.services),...Object.keys(DB.corporations),...Object.keys(DB.users)];
+  if(isBudgetDelegate(u))return [u.corpId];
+  if(u.role==='finance')return [u.corpId,u.id].filter(Boolean);
+  if(u.role==='investor'||u.role==='smm')return [u.id];
+  if(u.role==='service')return [DB.services[u.serviceId]?u.serviceId:u.id];
+  if(!Object.hasOwn(budgets,u.role))return [];
+  const source=DB.services[u.serviceId]?u.serviceId:budgets[u.role];
+  return u.role==='career_admin'?[source,u.id]:[source];
+}
+function canMakeTransfer(u,from,to){
+  return transferSources(u).includes(from)&&!!to&&from!==to&&
+    [DB.users,DB.services,DB.corporations].some(accounts=>Object.hasOwn(accounts,to));
+}
 function pageTransfers(){
   const u = state.user;
   return `<div class="card"><h2>💸 Переводы</h2>
     <div class="form-row">
-      <select id="fromAccount">${renderAccountOptions(u.role==='finance' && u.corpId ? u.corpId : u.id)}</select>
-      <select id="toAccount">${renderAccountOptions('')}</select>
-      <input id="transferAmount" type="number" min="1" placeholder="Сумма ₽">
+      <label>Со счёта<select id="fromAccount">${u.role==='superadmin'?renderAccountOptions(u.id):transferSources(u).map(id=>`<option value="${esc(id)}">${esc(getLedgerDisplayName(id))} (${esc(id)})</option>`).join('')}</select></label>
+      <label>На счёт<select id="toAccount"><option value="">Выберите получателя</option>${renderAccountOptions('')}</select></label>
+      <input id="transferAmount" type="number" min="0.01" step="0.01" placeholder="Сумма ₽">
     </div>
     <div class="form-row">
       <input id="transferDesc" placeholder="Описание" style="flex:2">
@@ -3192,13 +3449,14 @@ function pageTransfers(){
 function doPlayerTransfer(){
   const from = document.getElementById('fromAccount').value;
   const to = document.getElementById('toAccount').value;
-  const amt = parseInt(document.getElementById('transferAmount').value);
-  const desc = (document.getElementById('transferDesc').value||'Перевод').trim();
-  if (!from || !to) return toast('Ошибка','Выберите счета','danger');
-  if (from === to) return toast('Ошибка','Счета должны различаться','danger');
+  const amt = Number(document.getElementById('transferAmount').value);
+  const desc = (document.getElementById('transferDesc').value||(state.user.role==='science_admin'?'Технологический вызов':'Перевод')).trim();
+  if(!canMakeTransfer(state.user,from,to))return toast('Перевод недоступен','Проверьте счёт списания и получателя','danger');
   if (!amt || amt <= 0) return toast('Ошибка','Введите сумму','danger');
-  if (!transfer(from, to, amt, 'transfer', desc)) return toast('Ошибка','Недостаточно средств','danger');
-  toast('Готово','Перевод выполнен','success'); renderApp();
+  if(!Number.isSafeInteger(Math.round(amt*100))||Math.abs(amt*100-Math.round(amt*100))>1e-6)return toast('Ошибка','Введите сумму до копеек','danger');
+  if (!transfer(from, to, amt, state.user.role==='bank_admin'?'bank_transfer':'transfer', desc)) return toast('Ошибка','Недостаточно средств','danger');
+  DB.transactions[0].operatorId=state.user.id;
+  save();toast('Готово','Перевод выполнен','success'); renderApp();
 }
 
 /* ============================================================
@@ -3247,7 +3505,7 @@ function issueFine(){
   // Штраф можно назначить на любую сумму: при нехватке средств баланс станет отрицательным.
   adjustLedgerAccount(targetId,-amount,true);
   addTx(targetId,'SYS',amount,'fine','Штраф: '+reason);
-  const fine={id:'fine'+(DB.seq.fine++),targetId,targetType:DB.corporations[targetId]?'corp':'player',targetName:target.name||target.id,amount,reason,inspectorId:state.user.id,transactionId:DB.transactions[0]?.id,status:'issued',createdAt:Date.now()};
+  const fine={id:'fine'+(DB.seq.fine++),targetId,corpId:DB.corporations[targetId]?targetId:target.corpId,targetType:DB.corporations[targetId]?'corp':'player',targetName:target.name||target.id,amount,reason,inspectorId:state.user.id,transactionId:DB.transactions[0]?.id,status:'issued',createdAt:Date.now()};
   DB.fines.unshift(fine);addNotification('Выписан штраф',`${fine.targetName}: ${money(amount)}. ${reason}`,'danger');save();renderApp();
 }
 function inspectProject(pid){
@@ -3269,13 +3527,14 @@ function pageJobsAdmin(){
   const careerBalance=Number(DB.services[CAREER_SERVICE_ID]?.balance||0);
   return `<div class="card"><h2>📚 Задания на проверке (${submitted.length})</h2>
     <div class="info-banner">Проверяйте текстовый отчёт каждого игрока. При подтверждении награда автоматически переводится со счёта Карьерного центра (${money(careerBalance)}).</div>
-    ${submitted.length ? submitted.map(j=>`<div class="list-item" style="flex-direction:column;align-items:stretch;"><div><b>${esc(j.title)}</b><div style="font-size:12px;color:var(--muted);">От: ${esc(DB.users[j.takenBy]?.name||j.takenBy)} (${esc(j.takenBy||'')}) · Награда: ${money(j.reward)}</div><div style="font-size:12px;color:var(--muted);">Отправлено: ${j.submittedAt?new Date(j.submittedAt).toLocaleString('ru-RU'):'—'}</div></div>
+    <input type="search" aria-label="Номер игрока" placeholder="Поиск по номеру игрока" oninput="this.parentElement.querySelectorAll('[data-player]').forEach(row=>row.style.display=row.dataset.player.toLowerCase().includes(this.value.trim().toLowerCase())?'':'none')">
+    ${submitted.length ? submitted.map(j=>`<div data-player="${esc(j.takenBy)}" class="list-item" style="flex-direction:column;align-items:stretch;"><div><b>${esc(j.title)}</b><div style="font-size:12px;color:var(--muted);">От: ${esc(DB.users[j.takenBy]?.name||j.takenBy)} (${esc(j.takenBy||'')}) · Награда: ${money(j.reward)}</div><div style="font-size:12px;color:var(--muted);">Отправлено: ${j.submittedAt?new Date(j.submittedAt).toLocaleString('ru-RU'):'—'}</div></div>
       <div style="padding:14px;background:var(--bg);border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;"><b>Ответ игрока:</b><br>${esc(j.answerText||'Текстовый ответ отсутствует — одобрение заблокировано')}</div>
       ${j.reviewGuide?`<details style="padding:10px 12px;background:var(--teal-light);border-radius:10px;"><summary style="cursor:pointer;font-weight:700;color:var(--teal-deep);">Критерии и пример решения из таблицы</summary><div style="white-space:pre-wrap;margin-top:8px;font-size:13px;">${esc(j.reviewGuide)}</div></details>`:''}
       ${j.professionBonus?`<div class="info-banner"><b>Бонус профессии из таблицы:</b><br>${esc(j.professionBonus)}</div>`:''}
       <div class="form-col"><label>Комментарий проверяющего (необязательно)</label><input id="jobReview-${j.id}" placeholder="Комментарий игроку"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" ${j.answerText?'':'disabled'} onclick="approveJob('${j.id}', true)">✅ Подтвердить и выплатить</button><button class="btn btn-danger btn-sm" onclick="approveJob('${j.id}', false)">❌ Отклонить отчёт</button></div></div>`).join('') : '<div class="empty">Нет заданий на проверке</div>'}
-    <h3 style="margin-top:24px;">Всего заданий: ${jobs.length}</h3>
+    <h3 style="margin-top:24px;">История заданий</h3>${jobs.filter(j=>j.status!=='submitted').map(j=>`<div class="list-item" data-player="${esc(j.takenBy)}">${esc(j.takenBy)} · ${esc(j.title)} · ${esc(STATUS_RU[j.status]||j.status)}</div>`).join("")}
   </div>`;
 }
 function approveJob(id, ok){
@@ -3323,17 +3582,21 @@ function promoteUser(uid){
   return toast('Автоматическое повышение','Игрок повышается после двух подтверждённых заданий текущего уровня.','info');
 }
 
+const PATENT_TYPES=['Экономический','Технологический','Социальный'];
+function patentTypeOptions(selected){
+  return PATENT_TYPES.map(t=>`<option ${t===selected?'selected':''}>${t}</option>`).join('');
+}
 function pageScienceCenter(){
-  const patents = Object.values(DB.patents);
+  const patents = Object.values(DB.patents).filter(p=>!culturalPatent(p));
   const mine = Object.values(DB.scienceApplications||{}).filter(a=>a.ownerId===state.user.id);
   const canApply = ['player','finance'].includes(state.user.role);
   return `<div class="card"><h2>🔬 Научный центр</h2>
     ${canApply ? `<div class="request-interview-panel"><h3>🧪 Подать научную разработку</h3>
-      <div class="form-col"><input id="scienceTitle" placeholder="Название разработки"><textarea id="scienceDescription" placeholder="Описание идеи, технологии или исследования"></textarea>
+      <div class="form-col"><label>Вид патента<select id="scienceType">${patentTypeOptions()}</select></label><input id="scienceTitle" placeholder="Название разработки"><textarea id="scienceDescription" placeholder="Описание идеи, технологии или исследования"></textarea><label>Предлагаемая стоимость патента, ₽<input id="sciencePrice" type="number" min="0" step="0.01" value="0"></label><label>Предлагаемая надбавка к доходу здания, %<input id="scienceBuff" type="number" min="0.01" max="1000" step="0.01" value="5"></label>
       <button class="btn btn-secondary" onclick="submitScienceApplication()">Отправить на экспертизу</button></div></div>` : ''}
     <h3>Опубликованные патенты (${patents.length})</h3>
-    ${patents.length ? patents.map(p=>`<div class="list-item"><div><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(p.description)} · Бонус +${p.buffPct}% · ID ${esc(p.id)}</div></div><span class="badge badge-info">${esc(DB.corporations[p.corpId]?.name||p.corpId)}</span></div>`).join('') : '<div class="empty">Патентов пока нет</div>'}
-    ${canApply ? `<h3 style="margin-top:24px;">Мои заявки (${mine.length})</h3>${mine.length ? mine.map(a=>`<div class="list-item"><div><b>${esc(a.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(a.description)}</div></div><span class="badge badge-${a.status==='approved'?'done':a.status==='rejected'?'danger':'pending'}">${STATUS_RU[a.status]||a.status}</span></div>`).join('') : '<div class="empty">Вы ещё не подавали заявки</div>'}` : ''}
+    ${patents.length ? patents.map(p=>`<div class="list-item"><div><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(p.description)} · ${esc(p.patentType||"Вид не указан")} · Стоимость ${money(p.price)} · ${p.targetBuildingId?"Здание "+esc(p.targetBuildingId):"Область действия"} · ${esc(p.buildingType==="all"?"все категории":p.buildingType)} · ${validPatent(p)?"Действует":"Недействителен"} · ${Number(p.points)||0} баллов · Бонус +${Number(p.buffPct)||0}% · ID ${esc(p.id)}</div></div><span class="badge badge-info">${esc(DB.corporations[p.corpId]?.name||p.corpId)}</span></div>`).join('') : '<div class="empty">Патентов пока нет</div>'}
+    ${canApply ? `<h3 style="margin-top:24px;">Мои заявки (${mine.length})</h3>${mine.length ? mine.map(a=>`<div class="list-item"><div><b>${esc(a.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(a.description)} · ${esc(a.patentType||'Вид не указан')} · Стоимость ${money(a.price)} · Надбавка ${Number(a.buffPct)||0}%</div></div><span class="badge badge-${a.status==='approved'?'done':a.status==='rejected'?'danger':'pending'}">${STATUS_RU[a.status]||a.status}</span></div>`).join('') : '<div class="empty">Вы ещё не подавали заявки</div>'}` : ''}
   </div>`;
 }
 function submitScienceApplication(){
@@ -3341,51 +3604,79 @@ function submitScienceApplication(){
   const name=(document.getElementById('scienceTitle')?.value||'').trim();
   const description=(document.getElementById('scienceDescription')?.value||'').trim();
   if (!name || !description) return toast('Ошибка','Заполните название и описание разработки','danger');
+  const patentType=document.getElementById('scienceType')?.value||PATENT_TYPES[0];
+  if(!PATENT_TYPES.includes(patentType))return toast('Ошибка','Выберите вид патента','danger');
   const id='sci'+Date.now();
-  DB.scienceApplications[id]={id,name,description,ownerId:state.user.id,corpId:state.user.corpId||null,status:'pending',createdAt:Date.now()};
+  const price=Number(document.getElementById('sciencePrice')?.value||0),buffPct=Number(document.getElementById('scienceBuff')?.value||5);
+  if(!Number.isSafeInteger(Math.round(price*100))||price<0||Math.abs(price*100-Math.round(price*100))>1e-6||!Number.isFinite(buffPct)||buffPct<0.01||buffPct>1000)return toast('Ошибка','Проверьте стоимость и надбавку к доходу','danger');
+  DB.scienceApplications[id]={id,name,description,patentType,price,buffPct,ownerId:state.user.id,corpId:state.user.corpId||null,status:'pending',createdAt:Date.now()};
   addNotification('Научная заявка',`${state.user.name} отправил заявку «${name}»`,'info');
   save(); renderApp();
 }
-function getScienceBuildingOptions(){
-  const all=[...Object.values(DB.buildings||{}),...Object.values(DB.users).flatMap(u=>(u.inventory?.buildings||[]).map(b=>({...b,ownerName:u.name,ownerCorpId:u.corpId||''})))];
-  const unique=[...new Map(all.map(b=>[b.id,b])).values()];
-  return unique.map(b=>{const owner=DB.users[b.ownerId];const ownerLabel=DB.corporations[owner?.corpId||b.ownerCorpId]?.name||owner?.name||b.ownerName||'Владелец не указан';return `<option value="${b.id}">${esc(b.name)} · ${esc(ownerLabel)} · ${esc(b.id)}</option>`;}).join('');
+function getScienceBuildingOptions(corpId,category,selected){
+  return getAllBuildings().filter(b=>!b.cityOwned&&buildingCorporation(b)===corpId&&(!category||category==='all'||category===b.type))
+    .map(b=>`<option value="${esc(b.id)}" ${selected===b.id?"selected":""}>${esc(b.name)} · ${esc(b.type)} · ${esc(b.id)}</option>`).join('');
+}
+function refreshPatentBuildings(){
+  const select=document.getElementById('patentBuildingId');
+  if(select.previousElementSibling?.classList.contains('select-search'))select.previousElementSibling.remove();
+  select.innerHTML='<option value="">Все здания подходящей категории</option>'+getScienceBuildingOptions(document.getElementById('patentCorp').value,document.getElementById('patentBuildingType').value);
+  addSelectSearch(select.parentElement);
+}
+function openPatentEditor(id){
+  const a=id?DB.scienceApplications[id]:null;
+  if(id&&a?.status!=='pending')return;
+  const categories=[...new Set([...Object.values(DB.shop.buildings||{}),...getAllBuildings()].map(b=>b.type).filter(Boolean))];
+  openModal('Научная экспертиза',`<div class="request-interview-panel"><h3>${a?'Редактирование заявки':'Новый патент'}</h3><div class="form-col">
+      <input id="patentName" value="${esc(a?.name||'')}" placeholder="Название патента"><textarea id="patentDescription" placeholder="Описание и условия действия патента">${esc(a?.description||'')}</textarea>
+      <label>Вид патента<select id="patentType">${patentTypeOptions(a?.patentType)}</select></label><label>Стоимость патента, ₽<input id="patentPrice" type="number" step="0.01" min="0" value="${Number(a?.price)||0}"></label><label>Корпорация, которой начисляется бонус</label><select id="patentCorp" onchange="refreshPatentBuildings()"><option value="">Выберите корпорацию</option>${Object.values(DB.corporations).map(c=>`<option value="${c.id}" ${a?.corpId===c.id?"selected":""}>${esc(c.name)} (${c.id})</option>`).join('')}</select>
+      <label>Категория зданий</label><select id="patentBuildingType" onchange="refreshPatentBuildings()"><option value="all">Все категории зданий</option>${categories.map(c=>`<option value="${esc(c)}" ${a?.buildingType===c?"selected":""}>${esc(c)}</option>`).join('')}</select>
+      <label>Конкретное здание (необязательно; если выбрано, патент действует только на него)</label><select id="patentBuildingId"><option value="">Все здания подходящей категории</option>${getScienceBuildingOptions(a?.corpId,a?.buildingType,a?.targetBuildingId)}</select>
+      <p>Вид патента описывает разработку. Категория здания и выбранный дом определяют, где действует надбавка.</p><label>Баллы в капитализацию <input id="patentPoints" type="number" value="${Number(a?.points)||0}" min="0"></label><label>Действует по цикл включительно (пусто — бессрочно)<input id="patentUntil" value="${Number(a?.untilCycle)||''}" type="number" min="1"></label><label>Добавка к доходу, %</label><input id="patentBuffPct" type="number" min="0.01" max="1000" step="0.01" value="${Number(a?.buffPct)||5}">
+      <button class="btn btn-secondary" onclick="registerPatent(${a?"'"+a.id+"'":''})">${a?'Одобрить и зарегистрировать':'Зарегистрировать патент'}</button>
+      ${a?`<button class="btn btn-outline" onclick="registerPatent('${a.id}',true)">Сохранить правки без одобрения</button>`:''}
+    </div></div>`);
 }
 function pageScienceAdmin(){
-  const apps=Object.values(DB.scienceApplications||{}).sort((a,b)=>b.createdAt-a.createdAt),patents=Object.values(DB.patents||{});
-  const categories=[...new Set(Object.values(DB.shop.buildings||{}).map(b=>b.type).filter(Boolean))];
+  const apps=Object.values(DB.scienceApplications||{}).sort((a,b)=>b.createdAt-a.createdAt),patents=Object.values(DB.patents||{}).filter(p=>!culturalPatent(p));
+
   return `<div class="card"><h2>🔬 Управление научным центром</h2>
     <div class="grid grid-4" style="margin-bottom:20px;"><div class="stat"><div class="stat-label">Заявки ожидают</div><div class="stat-value">${apps.filter(a=>a.status==='pending').length}</div></div><div class="stat"><div class="stat-label">Выданные патенты</div><div class="stat-value">${patents.length}</div></div><div class="stat"><div class="stat-label">Научный фонд</div><div class="stat-value">${money(DB.services.s_science?.balance||0)}</div></div><div class="stat"><div class="stat-label">Чистые поступления</div><div class="stat-value" style="font-size:18px;">${money(getNetIncomingAmount(state.user.serviceId||'s_science'))}</div></div></div>
-    <div class="request-interview-panel"><h3>📜 Зарегистрировать патент / доходный бафф</h3><div class="form-col">
-      <input id="patentName" placeholder="Название патента"><textarea id="patentDescription" placeholder="Описание и условия действия патента"></textarea>
-      <label>Корпорация, которой начисляется бонус</label><select id="patentCorp"><option value="">Выберите корпорацию</option>${Object.values(DB.corporations).map(c=>`<option value="${c.id}">${esc(c.name)} (${c.id})</option>`).join('')}</select>
-      <label>Категория зданий</label><select id="patentBuildingType"><option value="all">Все категории зданий</option>${categories.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
-      <label>Конкретное здание (необязательно; если выбрано, патент действует только на него)</label><select id="patentBuildingId"><option value="">Все здания подходящей категории</option>${getScienceBuildingOptions()}</select>
-      <label>Добавка к доходу, %</label><input id="patentBuffPct" type="number" min="0.01" max="1000" step="0.01" value="5">
-      <button class="btn btn-secondary" onclick="registerPatent()">Зарегистрировать патент</button>
-    </div></div>
-    <h3>Заявки на экспертизе</h3>
-    ${apps.length?apps.map(a=>`<div class="list-item" style="align-items:flex-start;"><div style="flex:1;min-width:220px;"><b>${esc(a.name)}</b> <span class="badge badge-${a.status==='approved'?'done':a.status==='rejected'?'danger':'pending'}">${STATUS_RU[a.status]||a.status}</span><div style="font-size:12px;color:var(--muted);">Автор: ${esc(DB.users[a.ownerId]?.name||a.ownerId)} · ${esc(a.corpId||'Без корпорации')} · ${new Date(a.createdAt).toLocaleString('ru-RU')}</div><div style="margin-top:8px;white-space:pre-wrap;">${esc(a.description)}</div></div>${a.status==='pending'?`<div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="reviewScienceApplication('${a.id}',true)">Одобрить</button><button class="btn btn-danger btn-sm" onclick="reviewScienceApplication('${a.id}',false)">Отклонить</button></div>`:''}</div>`).join(''):'<div class="empty">Научных заявок пока нет</div>'}
+    <button class="btn btn-secondary" onclick="openPatentEditor()">Новый патент</button>
+    <h3>Заявки на экспертизе</h3><p>Откройте заявку для редактирования условий и решения по экспертизе.</p>
+    ${apps.length?apps.map(a=>`<div class="list-item" style="align-items:flex-start;"><div style="flex:1;min-width:220px;"><b>${esc(a.name)}</b> <span class="badge badge-${a.status==='approved'?'done':a.status==='rejected'?'danger':'pending'}">${STATUS_RU[a.status]||a.status}</span><div style="font-size:12px;color:var(--muted);">Автор: ${esc(DB.users[a.ownerId]?.name||a.ownerId)} · ${esc(a.corpId||'Без корпорации')} · ${new Date(a.createdAt).toLocaleString('ru-RU')}</div><div style="margin-top:8px;white-space:pre-wrap;">${esc(a.description)}</div></div>${a.status==='pending'?`<div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-success btn-sm" onclick="openPatentEditor('${a.id}')">Редактировать заявку</button><button class="btn btn-danger btn-sm" onclick="reviewScienceApplication('${a.id}',false)">Отклонить</button></div>`:''}</div>`).join(''):'<div class="empty">Научных заявок пока нет</div>'}
     <h3 style="margin-top:24px;">Реестр патентов (${patents.length})</h3>
-    ${patents.length?patents.map(p=>`<div class="list-item"><div style="flex:1;"><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(p.description||'')} · +${Number(p.buffPct)||0}% · Корпорация: ${esc(DB.corporations[p.corpId]?.name||p.corpId)} · Категория: ${esc(p.buildingType==='all'?'Все':p.buildingType)}${p.targetBuildingId?' · Здание: '+esc(findBuildingById(p.targetBuildingId)?.name||p.targetBuildingId):''}</div></div><button class="btn btn-danger btn-sm" onclick="deletePatent('${p.id}')">Удалить</button></div>`).join(''):'<div class="empty">Патентов нет</div>'}
+    ${patents.length?patents.map(p=>`<div class="list-item"><div style="flex:1;"><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(p.description||'')} · ${esc(p.patentType||'Вид не указан')} · Стоимость ${money(p.price)} · +${Number(p.buffPct)||0}% · Корпорация: ${esc(DB.corporations[p.corpId]?.name||p.corpId)} · Категория: ${esc(p.buildingType==='all'?'Все':p.buildingType)}${p.targetBuildingId?' · Здание: '+esc(findBuildingById(p.targetBuildingId)?.name||p.targetBuildingId):''}</div></div><button class="btn btn-danger btn-sm" onclick="deletePatent('${p.id}')">Удалить</button></div>`).join(''):'<div class="empty">Патентов нет</div>'}
   </div>`;
 }
-function registerPatent(){
+function registerPatent(application=null,draft=false){
   if(!requireRole('science_admin','superadmin'))return;
-  const name=(document.getElementById('patentName')?.value||'').trim(),description=(document.getElementById('patentDescription')?.value||'').trim();
+  const source=typeof application==='string'?DB.scienceApplications[application]:null;
+  if(application&&(!source||source.status!=='pending'))return;
+  const name=(document.getElementById('patentName')?.value??'').trim()||source?.name,description=(document.getElementById('patentDescription')?.value||source?.description||'').trim();
   const corpId=document.getElementById('patentCorp')?.value,buildingType=document.getElementById('patentBuildingType')?.value||'all',targetBuildingId=document.getElementById('patentBuildingId')?.value||null;
+  if(source?.corpId && source.corpId!==corpId)return toast('Ошибка','Выберите корпорацию автора заявки','danger');
   const buffPct=Number(document.getElementById('patentBuffPct')?.value);
   if(!name||!corpId||!DB.corporations[corpId]||!Number.isFinite(buffPct)||buffPct<=0||buffPct>1000)return toast('Ошибка','Укажите название, корпорацию и процент от 0,01 до 1000','danger');
-  if(targetBuildingId){const b=findBuildingById(targetBuildingId);if(!b)return toast('Ошибка','Выбранное здание не найдено в инвентарях','danger');if(buildingType!=='all'&&b.type!==buildingType)return toast('Ошибка','Категория не совпадает с выбранным зданием','danger');}
-  const id='pat'+(DB.seq.patent++);DB.patents[id]={id,name,description,corpId,buildingType,targetBuildingId,buffPct,createdAt:Date.now(),registeredBy:state.user.id};
-  addNotification('Патент зарегистрирован',`${name}: +${buffPct}% к доходу корпорации ${DB.corporations[corpId].name}`,'success');save();renderApp();
+  if(targetBuildingId){const b=findBuildingById(targetBuildingId);if(!b)return toast('Ошибка','Выбранное здание не найдено в инвентарях','danger');if(buildingCorporation(b)!==corpId||b.cityOwned)return toast('Ошибка','Дом должен принадлежать выбранной корпорации','danger');if(buildingType!=='all'&&b.type!==buildingType)return toast('Ошибка','Категория не совпадает с выбранным зданием','danger');}
+  const points=Number(document.getElementById('patentPoints')?.value||0),untilCycle=Number(document.getElementById('patentUntil')?.value||0);
+  if(!Number.isSafeInteger(points)||points<0||!Number.isSafeInteger(untilCycle)||untilCycle<0||(untilCycle&&untilCycle<DB.cycles.current))return toast('Ошибка','Проверьте баллы и срок действия','danger');
+  const price=Number(document.getElementById('patentPrice')?.value||0);
+  const patentType=document.getElementById('patentType')?.value||source?.patentType||PATENT_TYPES[0];
+  if(!PATENT_TYPES.includes(patentType)||price<0||!Number.isSafeInteger(Math.round(price*100))||Math.abs(price*100-Math.round(price*100))>1e-6)return toast('Ошибка','Проверьте вид и стоимость патента','danger');
+  const terms={name,description,corpId,buildingType,targetBuildingId,buffPct,points,untilCycle,price,patentType};
+  if(source)Object.assign(source,terms);
+  if(draft&&source){save();closeModal();renderApp();return;}
+  const id='pat'+(DB.seq.patent++);DB.patents[id]={id,...terms,status:'approved',createdAt:Date.now(),registeredBy:state.user.id};
+  if(source){source.patentId=id;source.status='approved';source.reviewedBy=state.user.id;source.reviewedAt=Date.now();}
+  closeModal();addNotification('Патент зарегистрирован',`${name}: +${buffPct}% к доходу корпорации ${DB.corporations[corpId].name}`,'success');save();renderApp();
 }
 function reviewScienceApplication(id,approve){
   if(!requireRole('science_admin','superadmin')) return;
   const a=DB.scienceApplications[id];if(!a||a.status!=='pending')return;
-  a.status=approve?'approved':'rejected';a.reviewedAt=Date.now();a.reviewedBy=state.user.id;
-  if(approve) addNotification('Научная заявка одобрена',`Разработка «${a.name}» прошла экспертизу. При необходимости зарегистрируйте отдельный патент с условиями доходного бонуса.`,'success');
-  else addNotification('Научная заявка отклонена',`Заявка «${a.name}» отклонена`,'warning');
+  if(approve)return registerPatent(id);
+  a.status='rejected';a.reviewedAt=Date.now();a.reviewedBy=state.user.id;
+  addNotification('Научная заявка отклонена',`Заявка «${a.name}» отклонена`,'warning');
   save();renderApp();
 }
 function deletePatent(id){
@@ -3437,6 +3728,13 @@ function sendAdminBroadcast(){
 function resolveMayorAppeal(id,status){
   if(!requireRole('administration_admin','superadmin')) return;
   const a=DB.mayorAppeals.find(x=>String(x.id)===String(id)); if(!a) return;
+  if(!['answered','in_progress'].includes(status)||a.status==='answered') return;
+  if(status==='answered'){
+    const reply=(document.getElementById('reply-'+id)?.value||'').trim();
+    if(!reply)return toast('Введите ответ','Ответ увидит автор обращения','warning');
+    a.reply=reply;
+    addNotification('Ответ мэра',reply,'info',a.fromId);
+  }
   a.status=status; a.updatedAt=Date.now(); a.resolvedBy=state.user.id;
   addNotification('Обращение обновлено',`«${a.subject}»: ${STATUS_RU[status]||status}`,'success'); save(); renderApp();
 }
@@ -3479,11 +3777,12 @@ function fundCorporationFromInvestorPool(){return fundFromInvestorPool();}
    ЗАЯВКИ / ОФФЕРЫ / ОБРАЩЕНИЯ
 ============================================================ */
 function pagePlacementApplications(){
+  const purchases=(DB.purchaseRequests||[]).filter(a=>a.status==='pending').map(a=>`<div class="list-item">${esc(a.ownerId)} · ${esc(a.item.name)} · ${money(a.item.price)} <button onclick="reviewPurchase('${a.id}',true)">Одобрить покупку</button><button onclick="reviewPurchase('${a.id}',false)">Отклонить</button></div>`).join('');
   const apps=(DB.placementApplications||[]).slice().sort((a,b)=>b.createdAt-a.createdAt);
   const pending=apps.filter(a=>a.status==='pending');
-  return `<div class="card"><h2>📐 Заявки на размещение объектов (${pending.length})</h2>
+  return `<div class="card"><h2>Покупки зданий</h2>${purchases||"Нет ожидающих покупок"}<h2>📐 Заявки на размещение объектов (${pending.length})</h2>
     <div class="info-banner">Департамент проверяет свободное место на городской карте и подтверждает размещение объектов.</div>
-    ${apps.length ? apps.map(a=>`<div class="list-item"><div style="flex:1;min-width:180px;"><b>${esc(a.buildingName||a.buildingId)}</b><div style="font-size:12px;color:var(--muted);">Заявитель: ${esc(DB.users[a.ownerId]?.name||a.ownerId)} · ${new Date(a.createdAt).toLocaleString('ru-RU')}</div><div style="font-size:11px;color:var(--muted);">ID объекта: ${esc(a.buildingId)}</div></div><span class="badge badge-${a.status==='approved'?'done':a.status==='rejected'?'danger':'pending'}">${STATUS_RU[a.status]||a.status}</span>${a.status==='pending' && hasRole('citybuild_admin','superadmin') ? `<div style="display:flex;gap:8px;"><button class="btn btn-success btn-sm" onclick="reviewPlacementApplication('${a.id}',true)">Разместить</button><button class="btn btn-danger btn-sm" onclick="reviewPlacementApplication('${a.id}',false)">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="empty">Заявок пока нет. Игроки могут отправлять здания на согласование из раздела «Мои здания».</div>'}
+    ${apps.length ? apps.map(a=>`<div class="list-item"><div style="flex:1;min-width:180px;"><b>${esc(a.buildingName||a.buildingId)}</b><div style="font-size:12px;color:var(--muted);">Заявитель: ${esc(DB.users[a.ownerId]?.name||a.ownerId)} · ${new Date(a.createdAt).toLocaleString('ru-RU')}</div><div style="font-size:11px;color:var(--muted);">ID объекта: ${esc(a.buildingId)}${a.requestedTile?` · Карта ${a.requestedTile.mapId}, участок (${a.requestedTile.x+1}, ${a.requestedTile.y+1})`:""}</div></div><span class="badge badge-${a.status==='approved'?'done':a.status==='rejected'?'danger':'pending'}">${STATUS_RU[a.status]||a.status}</span>${a.status==='pending' && hasRole('citybuild_admin','superadmin') ? `<div style="display:flex;gap:8px;"><button class="btn btn-success btn-sm" onclick="reviewPlacementApplication('${a.id}',true)">Разместить</button><button class="btn btn-danger btn-sm" onclick="reviewPlacementApplication('${a.id}',false)">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="empty">Заявок пока нет. Игроки могут отправлять здания на согласование из раздела «Мои здания».</div>'}
   </div>`;
 }
 function requestBuildingPlacement(buildingId){
@@ -3500,9 +3799,13 @@ function reviewPlacementApplication(id,approve){
   const a=DB.placementApplications.find(x=>x.id===id); if(!a || a.status!=='pending') return;
   const b=findBuildingById(a.buildingId);
   if (approve){
+    if(!b||b.cityOwned||!canManageBuilding(DB.users[a.ownerId],b))return toast('Ошибка','Владелец здания изменился','danger');
     if(!b) return toast('Ошибка','Объект больше не найден','danger');
-    const tile=DB.mapTiles.find(t=>!t.buildingId && t.type!=='park');
+    if(DB.mapTiles.some(t=>t.buildingId===b.id))return toast('Ошибка','Здание уже размещено','warning');
+    const tile=DB.mapTiles.find(t=>!t.buildingId && t.type!=='park' && (!a.requestedTile||(a.requestedTile.x===t.x&&a.requestedTile.y===t.y&&a.requestedTile.mapId===Number(t.mapId||1))));
     if(!tile) return toast('Нет свободных участков','На карте нет свободных клеток','warning');
+    DB.buildings[b.id]=b;
+    for(const u of Object.values(DB.users))if(u.inventory?.buildings)u.inventory.buildings=u.inventory.buildings.filter(item=>item.id!==b.id);
     tile.buildingId=b.id; b.tileX=tile.x; b.tileY=tile.y; if(b.placedAtCycle===undefined)b.placedAtCycle=Number(DB.cycles.current)||0;
     a.status='approved'; a.tile={x:tile.x,y:tile.y};
     addNotification('Размещение одобрено',`Объект «${b.name}» размещён на карте (${tile.x+1}, ${tile.y+1})`,'success');
@@ -3596,6 +3899,7 @@ function buyExchangeListing(id){
   if(sellerNet>0&&!transfer(payer,sellerAccount,sellerNet,'exchange_purchase','Продажа здания '+b.name+' на бирже'))return toast('Ошибка оплаты','Не удалось перечислить оплату продавцу','danger');
   if(fee>0&&!transfer(payer,'s_shop',fee,'exchange_commission','Комиссия биржи за продажу здания '+b.name))return toast('Ошибка комиссии','Не удалось провести комиссию биржи','danger');
   Object.values(DB.users).forEach(x=>{if(x.inventory?.buildings)x.inventory.buildings=x.inventory.buildings.filter(z=>z.id!==b.id);});
+  closeMovesOnSale(b.id);
   b.ownerId=u.id;b.ownerCorpId=u.corpId||null;b.cityOwned=false;
   const placed=DB.mapTiles.some(t=>t.buildingId===b.id);
   if(!placed){u.inventory=u.inventory||{buildings:[],products:[]};u.inventory.buildings=u.inventory.buildings||[];u.inventory.buildings.push(b);}
@@ -3643,6 +3947,7 @@ function sellBuildingToCity(id){
   DB.mapTiles.forEach(t=>{if(t.buildingId===b.id)t.buildingId=null;});
   Object.values(DB.users).forEach(x=>{if(x.inventory?.buildings)x.inventory.buildings=x.inventory.buildings.filter(z=>z.id!==b.id);});
   const listing=getActiveBuildingListing(b.id);if(listing)listing.status='closed';
+  closeMovesOnSale(b.id);
   b.cityOwned=true;b.ownerId=null;b.ownerCorpId=null;b.cityBoughtAt=Date.now();b.cityBuybackAmount=amount;
   save();toast('Продажа завершена',`Город перечислил ${money(amount)}`,'success');renderApp();
 }
@@ -3666,17 +3971,17 @@ function pageOfferVerification(){
   </div>`;
 }
 function pageMayorAppeals(){
-  return `<div class="card"><h2>🏛 Обращения жителей</h2>
+  return `<div class="card"><h2>🏛 История обращений жителей</h2>
     ${DB.mayorAppeals.length ? DB.mayorAppeals.slice().sort((a,b)=>b.createdAt-a.createdAt).map(a=>`<div class="list-item" style="flex-direction:column;align-items:flex-start;">
       <div style="width:100%;"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><b>${esc(a.subject)}</b><span class="badge badge-${a.status==='answered'?'done':a.status==='in_progress'?'warning':'pending'}">${STATUS_RU[a.status]||'Открыто'}</span></div><div style="font-size:12px;color:var(--muted);">От: ${esc(DB.users[a.fromId]?.name||a.fromId)} · ${new Date(a.createdAt).toLocaleString('ru-RU')}</div>
       <div style="margin-top:8px;padding:10px;background:var(--bg);border-radius:8px;">${esc(a.text)}</div></div>
-      ${hasRole('administration_admin','superadmin') && !['answered','closed'].includes(a.status) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-warning btn-sm" onclick="resolveMayorAppeal('${a.id}','in_progress')">Взять в работу</button><button class="btn btn-success btn-sm" onclick="resolveMayorAppeal('${a.id}','answered')">Отметить отвеченным</button></div>` : ''}
+      ${a.reply?esc(a.reply):''} ${hasRole('administration_admin','superadmin') && !['answered','closed'].includes(a.status) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-warning btn-sm" onclick="resolveMayorAppeal('${a.id}','in_progress')">Взять в работу</button><button class="btn btn-success btn-sm" onclick="resolveMayorAppeal('${a.id}','answered')">Отправить ответ</button><textarea id="reply-${a.id}" placeholder="Ответ автору обращения"></textarea></div>` : ''}
     </div>`).join('') : '<div class="empty">Обращений нет</div>'}
   </div>`;
 }
 function openMayorModal(){
   openModal('Обращение в городскую администрацию', `<div class="form-col"><div class="info-banner">Обращение попадёт в общий реестр администрации. Укажите тему и подробно опишите вопрос.</div>
-    <input id="mayorSubject" placeholder="Тема обращения"><textarea id="mayorText" placeholder="Опишите проблему, вопрос или предложение"></textarea>
+    ${DB.mayorAppeals.filter(a=>a.fromId===state.user.id).map(a=>`<div><b>${esc(a.subject)}</b> · ${esc(STATUS_RU[a.status]||a.status)}<br>${esc(a.reply||"")}</div>`).join("")}<input id="mayorSubject" placeholder="Тема обращения"><textarea id="mayorText" placeholder="Опишите проблему, вопрос или предложение"></textarea>
     <button class="btn btn-primary" onclick="submitMayorAppeal()">Отправить обращение</button>
   </div>`);
 }
@@ -3738,7 +4043,7 @@ function pageSettings(){
     <h3 style="margin-top:26px;">💼 Инвестиционный фонд</h3>
     <div class="form-row"><input id="setInvestorAllowance" type="number" min="0" value="${s.investorCycleAllowance}" placeholder="Начисление инвесторам за цикл, ₽"></div>
     <div class="form-row"><button class="btn btn-primary" onclick="saveSettings()">💾 Сохранить все настройки</button><button class="btn btn-outline" onclick="exportGame()">📥 Экспорт резервной копии</button><button class="btn btn-outline" onclick="openModal('Управление партией',pageCoordination())">🎯 Управление партией</button></div>
-    <h3 style="margin-top:26px;">⚠️ Опасная зона — сброс игры и данных</h3><div class="warn-banner">Для защиты от случайного нажатия полный сброс требует двух последовательных подтверждений текстовыми фразами: «СБРОС ИГРЫ» и «УДАЛИТЬ ДАННЫЕ».</div><button class="btn btn-danger btn-lg" onclick="resetGame()">🗑 Сбросить игру до начального состояния</button>
+    <h3 style="margin-top:26px;">Сброс аккаунтов игроков</h3><div class="warn-banner">После двух подтверждений будут удалены аккаунты игроков. Служебные кабинеты и история партии сохраняются.</div><button class="btn btn-danger btn-lg" onclick="resetGame()">🗑 Удалить аккаунты игроков</button>
   </div>`;
 }
 function saveSettings(){

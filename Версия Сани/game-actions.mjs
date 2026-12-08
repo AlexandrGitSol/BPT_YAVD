@@ -1,15 +1,15 @@
 export const actions = `
 startCycle endCycle setUserProfession addUser deleteUser registerCityProject toggleProjectStage
-submitProjectForReview reviewCityProject applyTender submitTenderSolution approveTender submitOffer
+submitProjectForReview reviewCityProject applyTender manageTender submitOffer
 handleOffer toggleOfferTask submitOfferCompletion reviewOfferCompletion takeJob submitJob
 requestInterview reviewInterview updateShopItemPrice adminAddShopItem deleteShopItem buyBuilding
 buyProduct placeBuildingOnTile requestBuildingMove reviewBuildingMoveApplication playerBankTransfer
 requestLoan approveLoan closeLoan setBankRate performBankTransfer cancelTransaction submitMediaRequest
 saveMediaEdit approveMedia saveMediaPrice investInTarget doPlayerTransfer payGrant issueFine inspectProject
 approveJob submitScienceApplication registerPatent reviewScienceApplication deletePatent sendAdminBroadcast
-resolveMayorAppeal fundFromInvestorPool requestBuildingPlacement reviewPlacementApplication
+resolveMayorAppeal fundFromInvestorPool requestBuildingPlacement reviewPlacementApplication reviewPurchase
 createExchangeListing closeExchangeListing buyExchangeListing rentExchangeListing sellBuildingToCity
-modernizeBuilding submitMayorAppeal saveSettings
+setBudgetDelegate modernizeBuilding submitMayorAppeal saveSettings
 `.trim().split(/\s+/);
 
 export const navigation = {
@@ -35,7 +35,7 @@ export function invalidNumber(name,args,fields) {
   }[name] || [];
   for (const id of ids) {
     const raw = fields[id]?.value.trim() || '';
-    const integer = ['transferAmount','loanAmount','loanTerm','newRate','exchangeRentCycles'].includes(id);
+    const integer = ['loanAmount','loanTerm','newRate','exchangeRentCycles'].includes(id);
     const zeroAllowed = ['saveSettings','saveMediaPrice','registerCityProject'].includes(name);
     const format = integer ? /^\d+$/ : /^\d+(?:\.\d{1,2})?$/;
     if (!format.test(raw) || (!zeroAllowed && Number(raw)===0) || Number(raw)>Number.MAX_SAFE_INTEGER/100) {
@@ -63,10 +63,7 @@ export function authorize(name, args, fields, view) {
       return t?.status === 'taken' && t.assignedCorpId === (u.corpId || u.id);
     }
     case 'doPlayerTransfer':
-      return fields.fromAccount?.value !== 'SYS' && (u.role === 'superadmin' ||
-        fields.fromAccount?.value === u.id ||
-        (u.role === 'finance' && u.corpId && fields.fromAccount?.value === u.corpId) ||
-        (u.role === 'career_admin' && fields.fromAccount?.value === u.serviceId));
+      return canMakeTransfer(u,fields.fromAccount?.value,fields.toAccount?.value);
     case 'requestLoan':
       return DB.settings.loanTerms.includes(Number(fields.loanTerm?.value));
     case 'addUser':

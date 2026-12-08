@@ -1,15 +1,17 @@
 import {createServer} from 'node:http';
 import {mkdirSync,writeFileSync,readdirSync,readFileSync} from 'node:fs';
-import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {pbkdf2,randomBytes,timingSafeEqual} from 'node:crypto';
+import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {actions} from './game-actions.mjs';
 import {storage} from './storage.mjs';
-import {html,client,game} from './engine.mjs';
+import {html,client,game,normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts} from './engine.mjs';
 
+const deriveKey=promisify(pbkdf2);
 const dir = new URL(process.env.BPT_DATA_DIR || './data/', import.meta.url);
 mkdirSync(dir,{recursive:true});
 function provision(next, previous = {}) {
-  for (const u of Object.values(next.users)) u.password = previous[u.id]?.password || randomBytes(15).toString('base64url');
+  for (const u of Object.values(next.users)) u.password = previous[u.id]?.password || (u.role==='player'&&validPasswordHash(u.password)?u.password:null) || randomBytes(15).toString('base64url');
 }
 function reset(previous) {
   const instance = game();
@@ -20,12 +22,19 @@ function reset(previous) {
 }
 function organizerFile(next) {
   writeFileSync(new URL('organizer.json', dir), JSON.stringify(
-    Object.values(next.users).filter(u => ['ADMIN','PLAYER1','C1-P03','C5-P07'].includes(u.id))
-      .map(({id, name, password}) => ({id, name, password})), null, 2), {mode:0o600});
+    Object.values(next.users).filter(u=>u.role!=='player')
+      .map(({id,role,name,password}) => ({id,role,name,password})), null, 2), {mode:0o600});
 }
 const db = await storage(dir,reset);
 let row = db.row;
 let current = JSON.parse(row.snapshot);
+if(!current.users.TENDER_ADMIN||Object.values(current.users).some(u=>u.role==='finance'&&!u.profession)){
+  const next=structuredClone(current);
+  for(const u of Object.values(next.users))if(u.role==='finance'){u.profession||='Финансист';u.level||='junior';}
+  next.users.TENDER_ADMIN??={id:'TENDER_ADMIN',name:'Игротехник тендеров',role:'tender_admin',password:randomBytes(15).toString('base64url'),balance:0,inventory:{buildings:[],products:[]}};
+  await db.commit(row.revision,JSON.stringify(next),false);
+  row={revision:row.revision+1,snapshot:JSON.stringify(next)};current=next;
+}
 organizerFile(current);
 let baseline = row.revision;
 const sections = new Map();
@@ -95,7 +104,8 @@ function publicState(session, since, actor) {
       return [id,publicUser];
     }));
   }
-  if (state.notifications) state.notifications = state.notifications.filter(n=>!n.userId || n.userId===userId);
+  if(state.mayorAppeals && !['superadmin','administration_admin'].includes(u.role)) state.mayorAppeals=state.mayorAppeals.filter(a=>a.fromId===userId);
+  if (state.notifications) state.notifications = state.notifications.filter(n=>n.userId ? [u.id,u.corpId,u.serviceId].includes(n.userId) : !['Поступление из банка','Начисление инвестору'].includes(n.title));
   if (['player','finance'].includes(u.role)) {
     const related = new Set([userId,u.corpId,u.serviceId,'SYS'].filter(Boolean));
     if (state.transactions) state.transactions = state.transactions.filter(t=>
@@ -109,7 +119,14 @@ function publicState(session, since, actor) {
   }
   return {revision:row.revision,userId,adminId:session.target ? session.id : null,delta,db:state};
 }
-function passwordMatches(actual, supplied) {
+function validPasswordHash(value){
+  return value&&typeof value==='object'&&typeof value.salt==='string'&&value.salt.length<=80&&/^[a-f0-9]{64}$/.test(value.digest);
+}
+async function passwordMatches(actual, supplied) {
+  if(validPasswordHash(actual)){
+    const digest=await deriveKey(supplied,actual.salt,120000,32,'sha256');
+    return timingSafeEqual(digest,Buffer.from(actual.digest,'hex'));
+  }
   if (typeof actual !== 'string' || typeof supplied !== 'string') return false;
   const a = Buffer.from(actual), b = Buffer.from(supplied);
   return a.length === b.length && timingSafeEqual(a,b);
@@ -167,14 +184,26 @@ const server = createServer(async (req,res) => {
 async function handle(req,res,url,path,post,input) {
     const token = /(?:^|;\s*)bpt_session=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
     if (post && path === '/api/login') {
-      const id = typeof input.id === 'string' ? input.id.trim().toUpperCase() : '';
-      const key = req.socket.remoteAddress + '|' + id;
-      const attempt = attempts.get(key);
-      if (attempt?.count >= 12) return send(res,429,{error:'Повторите вход через несколько минут'});
-      if (!Object.hasOwn(current.users,id) || !passwordMatches(current.users[id].password,input.password)) {
-        if (attempts.size < 10000 || attempt) attempts.set(key,{count:(attempt?.count || 0)+1, since:attempt?.since || Date.now()});
-        return send(res,401,{error:'Неверный ID или пароль'});
+      const legacy=input.name===undefined;
+      const name=normalizeLoginName(legacy?input.id:input.name);
+      const password=input.password;
+      if(!name||name.length>120||typeof password!=='string'||!password.length||password.length>256)return send(res,400,{error:'Введите имя и пароль'});
+      const key=req.socket.remoteAddress+'|'+name.toLocaleLowerCase('ru');
+      const attempt=attempts.get(key);
+      if(attempt?.count>=12)return send(res,429,{error:'Повторите вход через несколько минут'});
+      const candidates=legacy?(Object.hasOwn(current.users,name.toUpperCase())?[current.users[name.toUpperCase()]]:[]):matchingAccounts(current.users,name);
+      let user;
+      for(const candidate of candidates)if(await passwordMatches(candidate.password,password)){user=candidate;break;}
+      if(!user){
+        if(attempts.size<10000||attempt)attempts.set(key,{count:(attempt?.count||0)+1,since:attempt?.since||Date.now()});
+        if(legacy)return send(res,401,{error:'Неверные данные входа'});
+        if(!name.includes(' '))return send(res,400,{error:'Для регистрации введите имя и фамилию через пробел'});
+        const next=structuredClone(current),salt=randomBytes(16).toString('hex');
+        const digest=(await deriveKey(password,salt,120000,32,'sha256')).toString('hex');
+        user=createRegisteredPlayer(next,name,{salt,digest});
+        await commit(next);
       }
+      const id=user.id;
       attempts.delete(key);
       sessions.delete(token);
       const session = {id, until:Date.now()+86400000};
@@ -230,8 +259,14 @@ async function handle(req,res,url,path,post,input) {
       !(sections.get('cycles')>input.revision);
     if (input.revision !== row.revision && !transfer) return send(res,409,{error:'Партия обновилась. Проверьте данные и повторите действие.',state:publicState(session)});
     if (path === '/api/reset') {
-      if (input.phrase !== 'УДАЛИТЬ ДАННЫЕ') return send(res,400,{error:'Введите фразу подтверждения'});
-      await commit(reset(current.users),true);
+      if (input.phrase !== 'УДАЛИТЬ ИГРОКОВ') return send(res,400,{error:'Введите фразу подтверждения'});
+      const next=structuredClone(current);
+      removePlayerAccounts(next);
+      await commit(next,true);
+      for(const [key,entry] of sessions){
+        if(!Object.hasOwn(next.users,entry.id))sessions.delete(key);
+        else if(entry.target&&!Object.hasOwn(next.users,entry.target))entry.target=null;
+      }
       return send(res,200,publicState(session));
     }
     if (path === '/api/import') {
