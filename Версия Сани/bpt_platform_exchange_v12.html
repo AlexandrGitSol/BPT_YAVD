@@ -1050,7 +1050,7 @@ function ensureCorporations(){
   if (existing >= 45) return;
   for(let i=1;i<=45;i++){
     const id='c'+i;
-    DB.corporations[id]??={id,name:CORP_NAMES[i-1],balance:500000,members:[],districtId:null};
+    DB.corporations[id]??={id,name:CORP_NAMES[i-1],balance:6000,members:[],districtId:null};
   }
 }
 function normalizePlayerProfessions(){
@@ -1087,9 +1087,29 @@ function ensureCareerJobTemplates(){
   });
 }
 
+function installTrendProducts(db){
+  if(db.shop.trendCatalogVersion===1) return;
+  const trends = [
+    ['Тренд на ЗОЖ', 15000, 'Компания устраивает марафон приседаний в количестве 20.'],
+    ['Тренд на культурный код', 8000, 'Компания проводит городской флешмоб: вся команда исполняет танец.'],
+    ['Тренд на экологию', 25000, 'Компания за 2 минуты собирает 10 предметов мусора или сортирует подготовленные материалы.'],
+    ['Тренд на бодрое утро', 5000, 'Компания проводит командную зарядку для другой компании.'],
+    ['Тренд на креатив', 30000, 'Компания придумывает рекламный слоган и презентует его администрации.'],
+    ['Тренд на единство', 45000, 'Вся компания делает общее фото с оригинальной командной позой.'],
+    ['Тренд на добрые дела', 20000, 'Компания выполняет небольшое полезное действие для другой компании.'],
+    ['Тренд на популярность', 3000, 'Компания придумывает кричалку и исполняет её перед жителями города.']
+  ];
+  db.shop.products=Object.fromEntries(trends.map(([name,defaultPrice,desc],index)=>{
+    const price=db.shop.products?.['sp'+(index+1)]?.price ?? defaultPrice;
+    const id='trend'+(index+1);
+    return [id,{id,name,price,desc,quantity:15}];
+  }));
+  db.shop.trendCatalogVersion=1;
+}
+
 function seed(){
   DB.settings.professions=PROFESSION_NAMES.slice();
-  for (let i=1;i<=45;i++) DB.corporations['c'+i] = {id:'c'+i, name:CORP_NAMES[i-1], balance:500000, members:[], districtId:null};
+  for (let i=1;i<=45;i++) DB.corporations['c'+i] = {id:'c'+i, name:CORP_NAMES[i-1], balance:6000, members:[], districtId:null};
   ['Администрация','Деп. Градстрой','Карьерный центр','Медиамаркет','Инвест-фонд','Инспекция','Движ Города'].forEach((n,i)=> DB.services['s'+(i+1)] = {id:'s'+(i+1), name:n, balance:1000000});
   DB.services['s_bank'] = {id:'s_bank', name:'Банк', balance:10000000};
 
@@ -1104,17 +1124,7 @@ function seed(){
     {name:'Стадион', price:200000, type:'Культурный', size:'large', desc:'Спортивный объект'}
   ];
   blds.forEach((b,i)=>{ DB.shop.buildings['sb'+(i+1)] = {id:'sb'+(i+1), ...b}; });
-  const prods = [
-    {name:'Стройматериалы', price:15000, desc:'Необходимы для стройки'},
-    {name:'Мебель', price:8000, desc:'Для обустройства офиса'},
-    {name:'Оборудование', price:25000, desc:'Техника для производства'},
-    {name:'Рекламный баннер', price:5000, desc:'Медиа-продвижение'},
-    {name:'Лицензия', price:30000, desc:'Разрешение на деятельность'},
-    {name:'Транспорт', price:45000, desc:'Логистика'},
-    {name:'ПО', price:20000, desc:'Программное обеспечение'},
-    {name:'Расходники', price:3000, desc:'Быстрорасходные материалы'}
-  ];
-  prods.forEach((p,i)=>{ DB.shop.products['sp'+(i+1)] = {id:'sp'+(i+1), ...p}; });
+  installTrendProducts(DB);
 
   const staff=[
     {id:'ADMIN',name:'Супер Администратор',role:'superadmin'},
@@ -1290,13 +1300,14 @@ function matchingAccounts(users,name){
   return Object.values(users).filter(u=>normalizeLoginName(u.name).toLocaleLowerCase('ru')===key)
     .sort((a,b)=>Number(a.role==='player')-Number(b.role==='player'));
 }
-function createRegisteredPlayer(db,name,password){
+function createRegisteredPlayer(db,name,password,corpId){
+  if(corpId!==undefined&&!Object.hasOwn(db.corporations,corpId))throw Error('Неизвестная корпорация');
   let id;
   do{db.seq.registeredPlayer=(db.seq.registeredPlayer||0)+1;id='REG-'+db.seq.registeredPlayer;}while(db.users[id]);
   const corps=Object.values(db.corporations);
-  const c=corps.find(c=>c.members.length<15)||corps.reduce((best,c)=>!best||c.members.length<best.members.length?c:best,null);
+  const c=corpId!==undefined ? db.corporations[corpId] : corps.find(c=>c.members.length<15)||corps.reduce((best,c)=>!best||c.members.length<best.members.length?c:best,null);
   const professions=db.settings.professions||[];
-  const u={id,name,password,role:'player',corpId:c?.id||null,serviceId:null,balance:50000,profession:professions[(db.seq.registeredPlayer-1)%professions.length]||null,level:'junior',
+  const u={id,name,password,role:'player',corpId:c?.id||null,serviceId:null,balance:0,profession:professions[(db.seq.registeredPlayer-1)%professions.length]||null,level:'junior',
     careerProgress:{junior:0,middle:0,senior:0,lastTaskCycle:0},inventory:{buildings:[],products:[]},achievements:[],activeLoans:[],points:0};
   db.users[id]=u;if(c)c.members.push(id);
   return u;
@@ -1354,14 +1365,30 @@ function confirmSeparatePlayer(){
     document.getElementById('separatePlayer').onclick=()=>finish(true);
   });
 }
-function renderLogin(){
+function renderLogin(mode='player'){
+  const organizer=mode==='organizer';
   document.getElementById('root').innerHTML=`<div class="login-wrap"><div class="login-card"><h1>Вход в БПТ</h1>
-    <p>Введите имя и фамилию и свой пароль. При первом входе создаётся профиль игрока. Для повторного входа используйте ту же пару.</p>
-    <form onsubmit="event.preventDefault();doLogin()">
-      <label>Имя и фамилия<input id="loginId" required maxlength="120" autocomplete="username" autofocus></label>
+    <div class="tabs" role="group" aria-label="Режим входа">
+      <button type="button" class="${organizer?'':'active'}" aria-pressed="${!organizer}" onclick="renderLogin('player')">Игрок</button>
+      <button type="button" class="${organizer?'active':''}" aria-pressed="${organizer}" onclick="renderLogin('organizer')">Организатор</button>
+    </div>
+    <p>${organizer?'Введите ID организатора или сотрудника службы и пароль из файла доступов.':'Введите имя и фамилию и свой пароль. При первом входе создаётся профиль игрока.'}</p>
+    <form id="loginForm" data-mode="${mode}" onsubmit="event.preventDefault();doLogin()">
+      <label>${organizer?'ID аккаунта':'Имя и фамилия'}<input id="loginId" required maxlength="120" autocomplete="username"></label>
       <label>Пароль<input id="loginPwd" required type="password" maxlength="256" autocomplete="current-password"></label>
-      <button class="btn btn-primary" type="submit">Войти или зарегистрироваться</button>
+      ${organizer?'':'<div id="registrationCorporation"></div>'}
+      <button class="btn btn-primary" type="submit">${organizer?'Войти':'Войти или зарегистрироваться'}</button>
     </form></div></div>`;
+  document.getElementById('loginId').focus();
+}
+function showRegistrationCorporations(corporations){
+  const container=document.getElementById('registrationCorporation');
+  if(!container)return;
+  container.innerHTML=`<label>Ваша корпорация<select id="loginCorp" required aria-required="true">
+    <option value="">Выберите корпорацию</option>
+    ${corporations.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+  </select></label>`;
+  container.querySelector('select').focus();
 }
 async function credentialDigest(password,salt){
   const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
@@ -1371,19 +1398,24 @@ async function credentialDigest(password,salt){
 async function doLogin(){
   const name=normalizeLoginName(document.getElementById('loginId').value),pwd=document.getElementById('loginPwd').value;
   if(!name||!pwd)return toast('Ошибка','Введите имя и пароль','danger');
-  const button=document.querySelector('.login-card button');if(button.disabled)return;button.disabled=true;
+  const organizer=document.getElementById('loginForm').dataset.mode==='organizer';
+  const button=document.querySelector('#loginForm button[type=submit]');if(button.disabled)return;button.disabled=true;
   let u;
   try{
-    const candidates=matchingAccounts(DB.users,name);
+    const staff=DB.users[name.toUpperCase()];
+    const candidates=organizer?(staff&&staff.role!=='player'?[staff]:[]):matchingAccounts(DB.users,name).filter(u=>u.role==='player');
     for(const candidate of candidates){
       const stored=candidate.password;
       if(typeof stored==='object'&&stored?await credentialDigest(pwd,stored.salt)===stored.digest:stored===pwd){u=candidate;break;}
     }
     if(!u){
+      if(organizer)return toast('Ошибка входа','Неверный ID или пароль','danger');
       if(!name.includes(' '))return toast('Регистрация','Введите имя и фамилию через пробел','warning');
+      const corpId=document.getElementById('loginCorp')?.value;
+      if(!corpId||!Object.hasOwn(DB.corporations,corpId))return showRegistrationCorporations(Object.values(DB.corporations));
       if(candidates.length&&!await confirmSeparatePlayer())return;
       const salt=crypto.randomUUID();
-      u=createRegisteredPlayer(DB,name,{salt,digest:await credentialDigest(pwd,salt)});save();
+      u=createRegisteredPlayer(DB,name,{salt,digest:await credentialDigest(pwd,salt)},corpId);save();
     }
   }catch{toast('Ошибка входа','Не удалось открыть профиль. Повторите вход.','danger');return;}
   finally{button.disabled=false;}
@@ -2314,7 +2346,7 @@ function addUser(){
   const corpId = document.getElementById('newUserCorp').value || null;
   if (!id || !name) return toast('Ошибка','Заполните ID и имя','danger');
   if (DB.users[id]) return toast('Ошибка','Пользователь с таким ID уже существует','danger');
-  DB.users[id] = {id, password:id, name, role, corpId, serviceId:null, balance:100000, profession:role==='player'?((document.getElementById('newUserProfession')?.value&&PROFESSION_BY_NAME[document.getElementById('newUserProfession').value])?document.getElementById('newUserProfession').value:PROFESSION_NAMES[0]):role==='finance'?'Финансист':null, level:['player','finance'].includes(role)?'junior':null, careerProgress:role==='player'?{junior:0,middle:0,senior:0,lastTaskCycle:0}:undefined, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
+  DB.users[id] = {id, password:id, name, role, corpId, serviceId:null, balance:role==='player'?0:100000, profession:role==='player'?((document.getElementById('newUserProfession')?.value&&PROFESSION_BY_NAME[document.getElementById('newUserProfession').value])?document.getElementById('newUserProfession').value:PROFESSION_NAMES[0]):role==='finance'?'Финансист':null, level:['player','finance'].includes(role)?'junior':null, careerProgress:role==='player'?{junior:0,middle:0,senior:0,lastTaskCycle:0}:undefined, achievements:[], inventory:{buildings:[],products:[]}, activeLoans:[], points:0};
   if (corpId && DB.corporations[corpId]) DB.corporations[corpId].members.push(id);
   save(); addNotification('Пользователь создан',`${name} (${id})`,'success'); renderApp();
 }
@@ -2739,7 +2771,7 @@ function pageShopAdmin(){
   const buildings=Object.values(DB.shop.buildings||{}), products=Object.values(DB.shop.products||{});
   const sales=[...getActiveIncomingTransactions('s_shop',t=>t.type==='buy'),...getActiveIncomingTransactions('s7',t=>t.type==='buy')];
   const revenue=sales.reduce((sum,t)=>sum+(Number(t.amount)||0),0);
-  const productRows=products.map(p=>`<div class="list-item"><div style="flex:1;min-width:170px;"><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(p.desc||'Без описания')} · Текущая цена: ${money(p.price)}</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="shop-product-price-${p.id}" type="number" min="1" value="${Number(p.price)||1}" style="width:130px;padding:9px;border:1px solid var(--border);border-radius:8px;"><button class="btn btn-secondary btn-sm" onclick="updateShopItemPrice('product','${p.id}')">Сохранить цену</button><button class="btn btn-danger btn-sm" onclick="deleteShopItem('product','${p.id}')">Удалить</button></div></div>`).join('');
+  const productRows=products.map(p=>`<div class="list-item"><div style="flex:1;min-width:170px;"><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(p.desc||'Без описания')} · Текущая цена: ${money(p.price)}${Number.isInteger(p.quantity)?' · В наличии: '+p.quantity:''}</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="shop-product-price-${p.id}" type="number" min="1" value="${Number(p.price)||1}" style="width:130px;padding:9px;border:1px solid var(--border);border-radius:8px;"><button class="btn btn-secondary btn-sm" onclick="updateShopItemPrice('product','${p.id}')">Сохранить цену</button><button class="btn btn-danger btn-sm" onclick="deleteShopItem('product','${p.id}')">Удалить</button></div></div>`).join('');
   const buildingRows=buildings.map(b=>`<div class="list-item"><div style="flex:1;min-width:170px;"><b>${esc(b.name)}</b><div style="font-size:12px;color:var(--muted);">${esc(b.type)} · ${SIZE_RU[b.size]||b.size} · Текущая цена: ${money(b.price)}</div><div style="font-size:12px;color:var(--muted);">${esc(b.desc||'Без описания')}</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="shop-building-price-${b.id}" type="number" min="1" value="${Number(b.price)||1}" style="width:130px;padding:9px;border:1px solid var(--border);border-radius:8px;"><button class="btn btn-secondary btn-sm" onclick="updateShopItemPrice('building','${b.id}')">Сохранить цену</button><button class="btn btn-danger btn-sm" onclick="deleteShopItem('building','${b.id}')">Удалить</button></div></div>`).join('');
   return `<div class="card"><h2>🛍️ Управление магазином</h2>
     <div class="grid grid-3" style="margin-bottom:24px;"><div class="stat"><div class="stat-label">Товаров</div><div class="stat-value">${products.length}</div></div><div class="stat"><div class="stat-label">Зданий в каталоге</div><div class="stat-value">${buildings.length}</div></div><div class="stat"><div class="stat-label">Выручка</div><div class="stat-value">${money(revenue)}</div></div></div>
@@ -2801,7 +2833,8 @@ function pageShop(){
       </div>`).join('') : products.map(p => `<div class="shop-card">
         <div><b>${esc(p.name)}</b><div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(p.desc)}</div></div>
         <div class="price">${money(p.price)}</div>
-        ${canBuy ? `<button class="btn btn-primary btn-sm" onclick="buyProduct('${p.id}')">Купить</button>` : '<div style="font-size:11px;color:var(--muted);">Только для игроков и финансистов</div>'}
+        ${Number.isInteger(p.quantity) ? `<div>В наличии: ${p.quantity}</div>` : ''}
+        ${p.quantity===0 ? '<button class="btn btn-primary btn-sm" disabled>Нет в наличии</button>' : canBuy ? `<button class="btn btn-primary btn-sm" onclick="buyProduct('${p.id}')">Купить</button>` : '<div style="font-size:11px;color:var(--muted);">Только для игроков и финансистов</div>'}
       </div>`).join('')}
     </div>
   </div>`;
@@ -2833,8 +2866,10 @@ function reviewPurchase(id,approve){
 }
 function buyProduct(id){
   const u = state.user; const p = DB.shop.products[id]; if (!p) return;
+  if(p.quantity===0)return toast('Нет в наличии',p.name,'warning');
   const payFrom = u.role === 'finance' && u.corpId ? u.corpId : u.id;
   if (transfer(payFrom, 's_shop', p.price, 'buy', 'Покупка: '+p.name)) {
+    if(Number.isInteger(p.quantity))p.quantity--;
     if (!u.inventory) u.inventory = {buildings:[],products:[]};
     if (!u.inventory.products) u.inventory.products = [];
     u.inventory.products.push({id:'pr'+Date.now(), name:p.name, price:p.price});

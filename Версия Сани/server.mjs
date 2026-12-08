@@ -4,8 +4,8 @@ import {pbkdf2,randomBytes,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {actions} from './game-actions.mjs';
-import {storage} from './storage.mjs';
-import {html,client,game,normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts,reconcileCycleRecords} from './engine.mjs';
+import {sqliteStorage} from './sqlite-storage.mjs';
+import {html,client,game,normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts,reconcileCycleRecords,installTrendProducts} from './engine.mjs';
 
 const deriveKey=promisify(pbkdf2);
 const dir = new URL(process.env.BPT_DATA_DIR || './data/', import.meta.url);
@@ -25,6 +25,7 @@ function organizerFile(next) {
     Object.values(next.users).filter(u=>u.role!=='player')
       .map(({id,role,name,password}) => ({id,role,name,password})), null, 2), {mode:0o600});
 }
+const storage = process.env.BPT_STORAGE === 'sqlite' ? sqliteStorage : (await import('./storage.mjs')).storage;
 const db = await storage(dir,reset);
 let row = db.row;
 let current = JSON.parse(row.snapshot);
@@ -37,6 +38,7 @@ if(!current.users.TENDER_ADMIN||Object.values(current.users).some(u=>u.role==='f
 }
 const reconciled=structuredClone(current);
 reconcileCycleRecords(reconciled);
+installTrendProducts(reconciled);
 const reconciledSnapshot=JSON.stringify(reconciled);
 if(reconciledSnapshot!==JSON.stringify(current)){
   await db.commit(row.revision,reconciledSnapshot,false);
@@ -191,24 +193,33 @@ const server = createServer(async (req,res) => {
 async function handle(req,res,url,path,post,input) {
     const token = /(?:^|;\s*)bpt_session=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
     if (post && path === '/api/login') {
+      const organizer=input.mode==='organizer';
       const legacy=input.name===undefined;
-      const name=normalizeLoginName(legacy?input.id:input.name);
+      const name=normalizeLoginName(organizer||legacy?input.id:input.name);
       const password=input.password;
       if(!name||name.length>120||typeof password!=='string'||!password.length||password.length>256)return send(res,400,{error:'Введите имя и пароль'});
       const key=req.socket.remoteAddress+'|'+name.toLocaleLowerCase('ru');
       const attempt=attempts.get(key);
       if(attempt?.count>=12)return send(res,429,{error:'Повторите вход через несколько минут'});
-      const candidates=legacy?(Object.hasOwn(current.users,name.toUpperCase())?[current.users[name.toUpperCase()]]:[]):matchingAccounts(current.users,name);
+      const byId=Object.hasOwn(current.users,name.toUpperCase()) ? [current.users[name.toUpperCase()]] : [];
+      let candidates=organizer||legacy ? byId : matchingAccounts(current.users,name);
+      if(organizer) candidates=candidates.filter(u=>u.role!=='player');
+      if(input.mode==='player') candidates=candidates.filter(u=>u.role==='player');
       let user;
       for(const candidate of candidates)if(await passwordMatches(candidate.password,password)){user=candidate;break;}
       if(!user){
         if(attempts.size<10000||attempt)attempts.set(key,{count:(attempt?.count||0)+1,since:attempt?.since||Date.now()});
-        if(legacy)return send(res,401,{error:'Неверные данные входа'});
+        if(organizer||legacy)return send(res,401,{error:'Неверный ID или пароль'});
         if(!name.includes(' '))return send(res,400,{error:'Для регистрации введите имя и фамилию через пробел'});
+        const corpId=input.corpId;
+        if(typeof corpId!=='string'||!Object.hasOwn(current.corporations,corpId)){
+          const corporations=Object.values(current.corporations).map(({id,name})=>({id,name}));
+          return send(res,200,{chooseCorporation:true,corporations});
+        }
         if(candidates.length&&input.createSeparate!==true)return send(res,200,{confirmSeparate:true});
         const next=structuredClone(current),salt=randomBytes(16).toString('hex');
         const digest=(await deriveKey(password,salt,120000,32,'sha256')).toString('hex');
-        user=createRegisteredPlayer(next,name,{salt,digest});
+        user=createRegisteredPlayer(next,name,{salt,digest},corpId);
         await commit(next);
       }
       const id=user.id;

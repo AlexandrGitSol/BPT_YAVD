@@ -82,6 +82,7 @@ test('invalid amounts never truncate or turn into zero',()=>{
 
 test('bank transfers between personal and corporate accounts preserve cents',()=>{
   let db=initial();
+  db.users.PLAYER1.balance=100;
   for(const [from,to] of [['PLAYER1','c1'],['c1','c2'],['c2','PLAYER1']]){
     const balance=id=>(db.users[id]||db.corporations[id]).balance;
     const before=[balance(from),balance(to)];

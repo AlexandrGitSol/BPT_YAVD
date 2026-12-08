@@ -234,10 +234,17 @@ async function connectGame(actions) {
   doLogin = () => gameTask(async () => {
     const name = document.getElementById('loginId').value;
     const password = document.getElementById('loginPwd').value;
-    let result=await gameRequest('login',{name,password});
+    const mode = document.getElementById('loginForm').dataset.mode;
+    const corpId = document.getElementById('loginCorp')?.value;
+    const credentials = mode==='organizer' ? {mode,id:name,password} : {mode,name,password,corpId};
+    let result=await gameRequest('login',credentials);
+    if(result.chooseCorporation){
+      showRegistrationCorporations(result.corporations);
+      return;
+    }
     if(result.confirmSeparate){
       if(!await confirmSeparatePlayer())return;
-      result=await gameRequest('login',{name,password,createSeparate:true});
+      result=await gameRequest('login',{...credentials,createSeparate:true});
     }
     applyGame(result,true);
     renderOnline();
