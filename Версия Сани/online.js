@@ -25,6 +25,10 @@ function applyGame(remote, resetPage = false) {
     remote.db.users = Object.assign(DB.users,remote.db.users);
   }
   Object.assign(DB, remote.db);
+  for(const [key,{put,remove}] of Object.entries(remote.patches||{})){
+    for(const id of remove)delete DB[key][id];
+    for(const [id,value] of Object.entries(put))Object.defineProperty(DB[key],id,{value,writable:true,configurable:true,enumerable:true});
+  }
   gameRevision = remote.revision;
   state.user = DB.users[remote.userId];
   state.impersonation = remote.adminId ? {adminId:remote.adminId,targetId:remote.userId} : null;
@@ -133,7 +137,7 @@ function confirmation(name,id,fields,approve) {
 async function sendAction(name,args) {
   return gameTask(async () => {
     const data = {
-      name,args,actor:state.user.id,operationId:crypto.getRandomValues(new Uint32Array(4)).join("-"),revision:gameRevision,fields:collectFields(),
+      name,args,actor:state.user.id,compact:true,operationId:crypto.getRandomValues(new Uint32Array(4)).join("-"),revision:gameRevision,fields:collectFields(),
       view:{activeMap:state.activeMap,mapAction:state.mapAction}
     };
     const invalid = invalidNumber(name,args,data.fields);
@@ -182,7 +186,7 @@ async function pollGame() {
   const startingId = state.user.id;
   polling = true;
   try {
-    const remote = await gameRequest('state?actor='+encodeURIComponent(startingId)+'&revision=' + gameRevision);
+    const remote = await gameRequest('state?compact=1&actor='+encodeURIComponent(startingId)+'&revision=' + gameRevision);
     if (working || gameRevision !== startingRevision || state.user?.id !== startingId) return;
     if (remote) applyGame(remote);
     if (connectionLost) toast('Соединение восстановлено','Данные партии синхронизированы','success');
@@ -323,5 +327,15 @@ async function connectGame(actions) {
     leaveGame();
     if (error.status !== 401) toast('Нет связи с сервером','Повторите вход после восстановления соединения','warning');
   }
-  setInterval(pollGame,1500);
+  let pollTimer;
+  function schedulePoll(immediate=false){
+    clearTimeout(pollTimer);
+    const interval=document.hidden?20000:state.user?.role==='player'?3000:1500;
+    pollTimer=setTimeout(()=>{
+      pollGame();
+      schedulePoll();
+    },immediate?0:interval+Math.random()*300);
+  }
+  document.addEventListener('visibilitychange',()=>schedulePoll(!document.hidden));
+  schedulePoll();
 }

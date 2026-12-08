@@ -8,6 +8,7 @@ export async function sqliteStorage(dir, seed) {
     CREATE TABLE IF NOT EXISTS bpt_game (
       id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, snapshot TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS bpt_actions (id TEXT PRIMARY KEY, result TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS bpt_media (id text PRIMARY KEY, payload BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS bpt_archive (
       revision INTEGER PRIMARY KEY, saved_at TEXT DEFAULT CURRENT_TIMESTAMP, snapshot TEXT NOT NULL)`);
   const select = db.prepare('SELECT revision, snapshot FROM bpt_game WHERE id=1');
@@ -24,9 +25,13 @@ export async function sqliteStorage(dir, seed) {
       const match = lookup.get(id);
       return match && JSON.parse(match.result);
     },
-    async commit(revision,snapshot,archive,id,result) {
+    async attachment(id) {
+      return db.prepare('SELECT payload FROM bpt_media WHERE id=?').get(id)?.payload;
+    },
+    async commit(revision,snapshot,archive,id,result,files=[]) {
       db.exec('BEGIN IMMEDIATE');
       try {
+        for(const [key,bytes] of files) db.prepare('INSERT OR IGNORE INTO bpt_media VALUES (?,?)').run(key,bytes);
         if (archive) archiveCurrent.run();
         if (!save.run(snapshot,revision).changes) throw Error('Версия базы изменилась');
         if (id) receipt.run(id,JSON.stringify(result));

@@ -3448,7 +3448,7 @@ function pageModeration(){
   const pending=items.filter(r=>r.status==='pending').length;
   return `<div class="card"><h2>🛡 Все заявки Медиа (${items.length})</h2><div class="info-banner">Полная история заявок сохраняется после одобрения и отклонения. Можно открыть и отредактировать любую заявку.</div>
     <h3>На рассмотрении (${pending})</h3>
-    ${items.length?items.map(r=>`<div class="list-item" style="flex-direction:column;align-items:flex-start;">${renderMediaRequestDetails(r)}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><button class="btn btn-outline btn-sm" onclick="openMediaEdit('${r.id}')">✏️ Редактировать</button>${r.status==='pending'?`<button class="btn btn-success btn-sm" onclick="approveMedia('${r.id}',true)">✅ Одобрить</button><button class="btn btn-danger btn-sm" onclick="approveMedia('${r.id}',false)">❌ Отклонить</button>`:''}</div></div>`).join(''):'<div class="empty">Заявок пока нет</div>'}
+    ${items.length?items.map(r=>`<div class="list-item" style="flex-direction:column;align-items:flex-start;">${renderMediaRequestDetails(r)}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"><button class="btn btn-outline btn-sm" onclick="openMediaEdit('${r.id}')">✏️ Редактировать</button>${r.attachment&&r.status!=='pending'?`<button class="btn btn-outline btn-sm" onclick="removeMediaAttachment('${r.id}')">Убрать вложение</button>`:''}${r.status==='pending'?`<button class="btn btn-success btn-sm" onclick="approveMedia('${r.id}',true)">✅ Одобрить</button><button class="btn btn-danger btn-sm" onclick="approveMedia('${r.id}',false)">❌ Отклонить</button>`:''}</div></div>`).join(''):'<div class="empty">Заявок пока нет</div>'}
   </div>`;
 }
 function openMediaEdit(id){
@@ -3463,6 +3463,13 @@ function saveMediaEdit(id){
   if(!title||!text) return toast('Ошибка','Заголовок и текст обязательны','danger');
   r.type=document.getElementById('mediaEditType')?.value||r.type;r.title=title;r.subtitle=(document.getElementById('mediaEditSubtitle')?.value||'').trim();r.text=text;r.link=(document.getElementById('mediaEditLink')?.value||'').trim();r.publishDate=(document.getElementById('mediaEditDate')?.value||'').trim();r.editedAt=Date.now();r.editedBy=state.user.id;
   save();closeModal();renderApp();toast('Сохранено','Заявка обновлена','success');
+}
+function removeMediaAttachment(id){
+  if(!requireRole('media_admin','superadmin')||!Object.hasOwn(DB.mediaRequests,id))return;
+  const request=DB.mediaRequests[id];
+  if(!request.attachment||request.status==='pending'||!confirm('Убрать вложение из обработанной заявки?'))return;
+  delete request.attachment;
+  save();renderApp();
 }
 function approveMedia(id,ok){
   if(!requireRole('media_admin','superadmin')) return;

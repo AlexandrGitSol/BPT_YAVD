@@ -1,6 +1,6 @@
 import {createServer} from 'node:http';
 import {mkdirSync,writeFileSync,readdirSync,readFileSync} from 'node:fs';
-import {pbkdf2,randomBytes,timingSafeEqual} from 'node:crypto';
+import {pbkdf2,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {actions} from './game-actions.mjs';
@@ -40,15 +40,20 @@ if(!current.users.TENDER_ADMIN||Object.values(current.users).some(u=>u.role==='f
 const reconciled=structuredClone(current);
 reconcileCycleRecords(reconciled);
 installTrendProducts(reconciled);
+const initialFiles=extractAttachments(reconciled);
 const reconciledSnapshot=JSON.stringify(reconciled);
 if(reconciledSnapshot!==JSON.stringify(current)){
-  await db.commit(row.revision,reconciledSnapshot,false);
+  await db.commit(row.revision,reconciledSnapshot,false,undefined,undefined,initialFiles);
   row={revision:row.revision+1,snapshot:reconciledSnapshot};current=reconciled;
 }
 organizerFile(current);
 let baseline = row.revision;
 const sections = new Map();
 const users = new Map();
+const recordVersions=new Map(['jobs','tenders','corporations','mediaRequests'].map(key=>[key,new Map()]));
+const audienceVersions=new Map();
+const sectionAudienceVersions=new Map();
+const tenderTerms=new Map();
 let queue = Promise.resolve();
 
 function serialize(task) {
@@ -58,20 +63,50 @@ function serialize(task) {
 }
 
 async function commit(next,archive=false,id,result) {
+  const files=extractAttachments(next);
   const snapshot = JSON.stringify(next);
   if (!archive && snapshot === row.snapshot) return;
-  await db.commit(row.revision,snapshot,archive,id,result);
+  await db.commit(row.revision,snapshot,archive,id,result,files);
   row = {snapshot,revision:row.revision+1};
   if (archive || Object.keys(current.users).some(key=>!Object.hasOwn(next.users,key))) {
     baseline = row.revision;
     sections.clear();
     users.clear();
+    audienceVersions.clear();
+    sectionAudienceVersions.clear();
+    tenderTerms.clear();
+    for(const versions of recordVersions.values())versions.clear();
+    current=next;
+    return;
   }
   for (const key of Object.keys(next)) {
-    if (JSON.stringify(next[key]) !== JSON.stringify(current[key])) sections.set(key,row.revision);
+    const versions=recordVersions.get(key);
+    if(!versions){
+      if(JSON.stringify(next[key])!==JSON.stringify(current[key]))sections.set(key,row.revision);
+      continue;
+    }
+    const before=current[key]||{},after=next[key]||{};
+    for(const id of new Set([...Object.keys(before),...Object.keys(after)])){
+      const old=before[id],item=after[id];
+      if(JSON.stringify(old)===JSON.stringify(item))continue;
+      if(old&&((key==='jobs'&&(!item||old.takenBy!==item.takenBy||old.isTemplate!==item.isTemplate))||
+        (key==='mediaRequests'&&(!item||old.ownerId!==item.ownerId||(old.status==='approved'&&item.status!=='approved'))))){
+        sectionAudienceVersions.set(key,row.revision);
+      }
+      versions.set(id,row.revision);
+      sections.set(key,row.revision);
+      if(key==='tenders'&&(!old||!item||['amount','status','cycle','duplicateOf'].some(k=>old[k]!==item[k])))tenderTerms.set(id,row.revision);
+    }
+    if(versions.size>4096){
+      baseline=row.revision;
+      for(const revisions of recordVersions.values())revisions.clear();
+      tenderTerms.clear();
+    }
   }
   for (const [key,user] of Object.entries(next.users)) {
-    if (JSON.stringify(user) !== JSON.stringify(current.users[key])) users.set(key,row.revision);
+    const previous=current.users[key];
+    if(previous&&['role','corpId','serviceId'].some(field=>previous[field]!==user[field]))audienceVersions.set(key,row.revision);
+    if(JSON.stringify(user)!==JSON.stringify(previous))users.set(key,row.revision);
   }
   current = next;
 }
@@ -92,6 +127,19 @@ function mediaFile(value) {
   return {name,data:value.data,size:bytes.length};
 }
 
+// Keep bytes out of the hot snapshot. Historical snapshots can still resolve their content hashes.
+function extractAttachments(snapshot) {
+  const files=[];
+  for(const entry of Object.values(snapshot.mediaRequests||{})){
+    const attachment=entry.attachment;
+    if(typeof attachment?.data!=='string')continue;
+    const bytes=Buffer.from(attachment.data,'base64');
+    const key=createHash('sha256').update(bytes).digest('hex');
+    entry.attachment={key,name:attachment.name,size:bytes.length};
+    files.push([key,bytes]);
+  }
+  return files;
+}
 function canReadMediaFile(request,user) {
   return request.ownerId===user.id||['superadmin','media_admin'].includes(user.role);
 }
@@ -116,10 +164,10 @@ async function body(req, limit = 256 * 1024) {
   if (!json || typeof json !== 'object' || Array.isArray(json)) throw new SyntaxError();
   return json;
 }
-function publicState(session, since, actor) {
+function publicState(session, since, actor, compact=false) {
   const userId = session.target || session.id;
   const u = current.users[userId];
-  const delta = actor === userId && Number.isSafeInteger(since) && since >= baseline && since <= row.revision;
+  const delta = actor === userId && Number.isSafeInteger(since) && since >= baseline && since <= row.revision && !(audienceVersions.get(userId)>since);
   const state = delta
     ? Object.fromEntries(Object.entries(current).filter(([key])=>sections.get(key)>since))
     : {...current};
@@ -130,11 +178,31 @@ function publicState(session, since, actor) {
       return [id,publicUser];
     }));
   }
-  if(state.mediaRequests)state.mediaRequests=Object.fromEntries(Object.entries(state.mediaRequests).map(([id,request])=>{
-    const {attachment,...rest}=request;
-    if(attachment&&canReadMediaFile(request,u))rest.attachment={name:attachment.name,size:attachment.size};
-    return [id,rest];
-  }));
+  const visibleRecord=(key,entry)=> key==='mediaRequests'
+    ? entry.status==='approved'||canReadMediaFile(entry,u)
+    : key!=='jobs'||!['player','finance'].includes(u.role)||entry.isTemplate||entry.takenBy===userId;
+  const projectRecord=(key,entry)=>{
+    if(key!=='mediaRequests')return entry;
+    const {attachment,...rest}=entry;
+    if(attachment&&canReadMediaFile(entry,u))rest.attachment={name:attachment.name,size:attachment.size};
+    return rest;
+  };
+  const patches={};
+  if(delta&&compact)for(const [key,versions] of recordVersions){
+    if(!state[key]||sectionAudienceVersions.get(key)>since)continue;
+    const put=Object.create(null),remove=[];
+    for(const [id,revision] of versions){
+      if(revision<=since)continue;
+      const item=state[key][id];
+      if(item&&visibleRecord(key,item))put[id]=projectRecord(key,item);
+      else if(!item)remove.push(id);
+    }
+    if(Object.keys(put).length||remove.length)patches[key]={put,remove};
+    delete state[key];
+  }
+  if(state.mediaRequests)state.mediaRequests=Object.fromEntries(Object.entries(state.mediaRequests)
+    .filter(([,entry])=>visibleRecord('mediaRequests',entry))
+    .map(([id,entry])=>[id,projectRecord('mediaRequests',entry)]));
   if(state.mayorAppeals && !['superadmin','administration_admin'].includes(u.role)) state.mayorAppeals=state.mayorAppeals.filter(a=>a.fromId===userId);
   if (state.notifications) state.notifications = state.notifications.filter(n=>n.userId ? [u.id,u.corpId,u.serviceId].includes(n.userId) : !['Поступление из банка','Начисление инвестору'].includes(n.title));
   if (['player','finance'].includes(u.role)) {
@@ -148,7 +216,7 @@ function publicState(session, since, actor) {
     filter('jobs',j=>j.isTemplate||j.takenBy===userId);
     filter('interviews',i=>i.playerId===userId);
   }
-  return {revision:row.revision,userId,adminId:session.target ? session.id : null,delta,db:state};
+  return {revision:row.revision,userId,adminId:session.target ? session.id : null,delta,db:state,patches};
 }
 function validPasswordHash(value){
   return value&&typeof value==='object'&&typeof value.salt==='string'&&value.salt.length<=80&&/^[a-f0-9]{64}$/.test(value.digest);
@@ -262,12 +330,13 @@ async function handle(req,res,url,path,post,input) {
       const id=path.slice('/api/media-attachment/'.length);
       const entry=Object.hasOwn(current.mediaRequests,id)&&current.mediaRequests[id];
       const user=current.users[session.target||session.id];
-      const file=entry&&canReadMediaFile(entry,user)&&mediaFile(entry.attachment);
-      if(!file)return send(res,404,{error:'Файл не найден'});
+      const file=entry&&canReadMediaFile(entry,user)&&entry.attachment;
+      const bytes=file?.key&&await db.attachment(file.key);
+      if(!bytes)return send(res,404,{error:'Файл не найден'});
       const disposition=encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16));
       res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+disposition);
       res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
-      return send(res,200,Buffer.from(file.data,'base64'),'application/octet-stream');
+      return send(res,200,Buffer.from(bytes),'application/octet-stream');
     }
     if (post && path === '/api/logout') {
       sessions.delete(token);
@@ -280,7 +349,7 @@ async function handle(req,res,url,path,post,input) {
       if (since === row.revision && (!actor || actor === (session.target || session.id))) {
         res.writeHead(204, {'Cache-Control':'no-store'}); return res.end();
       }
-      return send(res,200,publicState(session,since,actor));
+      return send(res,200,publicState(session,since,actor,url.searchParams.get("compact")==="1"));
     }
     if (post && path === '/api/switch') {
       if (identity.role !== 'superadmin' || (input.target && (!Object.hasOwn(current.users,input.target) ||
@@ -291,12 +360,20 @@ async function handle(req,res,url,path,post,input) {
     if (req.method === 'GET' && path === '/api/export') {
       if (!admin) return send(res,403,{error:'Доступ запрещён'});
       res.setHeader('Content-Disposition','attachment; filename="bpt_backup.json"');
-      return send(res,200,current);
+      const snapshot=structuredClone(current);
+      for(const entry of Object.values(snapshot.mediaRequests)){
+        if(!entry.attachment?.key)continue;
+        const {key,name,size}=entry.attachment;
+        const bytes=await db.attachment(key);
+        if(!bytes)throw Error('Missing media attachment');
+        entry.attachment={name,size,data:Buffer.from(bytes).toString('base64')};
+      }
+      return send(res,200,snapshot);
     }
     if (!post || !['/api/action','/api/import','/api/reset'].includes(path)) return send(res,404,{error:'Страница не найдена'});
     if (path !== '/api/action' && !admin) return send(res,403,{error:'Доступ запрещён'});
     const actor = session.target || session.id;
-    const reply = () => publicState(session,input.revision,input.actor);
+    const reply = () => publicState(session,input.revision,input.actor,input.compact===true);
     let operation;
     if (path === '/api/action' && input.operationId) {
       if (!validId.test(input.operationId) || input.actor !== actor)
@@ -309,7 +386,11 @@ async function handle(req,res,url,path,post,input) {
     const transfer = operation && ['playerBankTransfer','doPlayerTransfer'].includes(input.name) && Number.isSafeInteger(input.revision) &&
       input.revision>=baseline && input.revision<row.revision &&
       !(sections.get('cycles')>input.revision);
-    if (input.revision !== row.revision && !transfer) return send(res,409,{error:'Партия обновилась. Проверьте данные и повторите действие.',state:publicState(session)});
+    const tenderId=Array.isArray(input.args)&&input.args[0];
+    const application=operation&&input.name==='applyTender'&&typeof tenderId==='string'&&
+      Number.isSafeInteger(input.revision)&&input.revision>=baseline&&input.revision<row.revision&&
+      !(sections.get('cycles')>input.revision)&&!(audienceVersions.get(actor)>input.revision)&&!(tenderTerms.get(tenderId)>input.revision);
+    if (input.revision !== row.revision && !transfer && !application) return send(res,409,{error:'Партия обновилась. Проверьте данные и повторите действие.',state:publicState(session)});
     if (path === '/api/reset') {
       const full=input.full===true;
       if (input.phrase !== (full?'НАЧАТЬ НОВУЮ ПАРТИЮ':'УДАЛИТЬ ИГРОКОВ')) return send(res,400,{error:'Введите фразу подтверждения'});
@@ -319,8 +400,11 @@ async function handle(req,res,url,path,post,input) {
           if(user.role==='player')continue;
           const previous=next.users[user.id];
           const {id,name,role,password,serviceId}=user;
+          const corpId=Object.hasOwn(next.corporations,user.corpId)?user.corpId:null;
           next.users[id]={balance:0,inventory:{buildings:[],products:[]},achievements:[],activeLoans:[],
-            ...(previous?.role===role?previous:{}),id,name,role,password,serviceId:serviceId||null};
+            ...(previous?.role===role?previous:{}),id,name,role,password,corpId,serviceId:serviceId||null};
+          for(const corp of Object.values(next.corporations))corp.members=corp.members.filter(member=>member!==id);
+          if(corpId)next.corporations[corpId].members.push(id);
         }
       } else removePlayerAccounts(next);
       await commit(next,true);
@@ -338,6 +422,12 @@ async function handle(req,res,url,path,post,input) {
       const instance = game(JSON.stringify(merged));
       instance.migrate();
       const next = instance.snapshot();
+      for(const entry of Object.values(next.mediaRequests)){
+        if(!entry.attachment)continue;
+        const file=mediaFile(entry.attachment);
+        if(!file)return send(res,400,{error:'Повреждённое вложение в копии партии'});
+        entry.attachment=file;
+      }
       provision(next,current.users);
       if (!Object.hasOwn(next.users, session.id) || next.users[session.id].role !== 'superadmin') {
         return send(res,400,{error:'В копии должен присутствовать текущий аккаунт организатора'});
@@ -356,8 +446,8 @@ async function handle(req,res,url,path,post,input) {
     if(name==='submitMediaRequest'&&input.attachment!==undefined){
       const file=mediaFile(input.attachment);
       if(!file)return send(res,400,{error:'Файл должен быть непустым и размером до 2 МБ'});
-      const stored=Object.values(current.mediaRequests).reduce((total,request)=>total+(request.attachment?.data?.length||0),0);
-      if(stored+file.data.length>maxMediaStorage)return send(res,413,{error:'Хранилище вложений Медиа заполнено'});
+      const stored=Object.values(current.mediaRequests).reduce((total,request)=>total+(request.attachment?.size||0),0);
+      if(stored+file.size>maxMediaStorage)return send(res,413,{error:'Хранилище вложений Медиа заполнено'});
       fields.validatedMediaAttachment={value:JSON.stringify(file),checked:false};
     }
     const instance = game(row.snapshot,{name,args,fields,view,answer,userId:session.target || session.id});
@@ -365,7 +455,8 @@ async function handle(req,res,url,path,post,input) {
     if (result.question) return send(res,200,result);
     const next = instance.snapshot();
     if (name === 'addUser') provision(next,current.users);
-    await commit(next,false,operation,result);
+    const removedAttachment=name==="removeMediaAttachment" && current.mediaRequests[args[0]]?.attachment && !next.mediaRequests[args[0]]?.attachment;
+    await commit(next,Boolean(removedAttachment),operation,result);
     return send(res,200,{...result,...reply()});
 }
 

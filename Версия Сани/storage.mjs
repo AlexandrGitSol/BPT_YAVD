@@ -14,6 +14,7 @@ export async function storage(dir, seed) {
       id integer PRIMARY KEY CHECK (id=1), revision bigint NOT NULL, snapshot json NOT NULL);
     CREATE TABLE IF NOT EXISTS bpt_actions (
       id text PRIMARY KEY, result json NOT NULL);
+    CREATE TABLE IF NOT EXISTS bpt_media (id text PRIMARY KEY, payload bytea NOT NULL);
     CREATE TABLE IF NOT EXISTS bpt_archive (
       revision bigint PRIMARY KEY, saved_at timestamptz DEFAULT now(), snapshot json NOT NULL)`);
   let [row] = (await db.query('SELECT revision, snapshot::text FROM bpt_game')).rows;
@@ -35,10 +36,14 @@ export async function storage(dir, seed) {
     async previous(id) {
       return (await db.query('SELECT result FROM bpt_actions WHERE id=$1',[id])).rows[0]?.result;
     },
-    async commit(revision,snapshot,archive,id,result) {
+    async attachment(id) {
+      return (await db.query('SELECT payload FROM bpt_media WHERE id=$1',[id])).rows[0]?.payload;
+    },
+    async commit(revision,snapshot,archive,id,result,files=[]) {
       // Archive, state and retry receipt must become durable together.
       try {
         await db.query('BEGIN');
+        for(const [key,bytes] of files) await db.query('INSERT INTO bpt_media VALUES ($1,$2) ON CONFLICT DO NOTHING',[key,bytes]);
         if (archive) {
           await db.query('INSERT INTO bpt_archive(revision,snapshot) SELECT revision,snapshot FROM bpt_game');
         }
