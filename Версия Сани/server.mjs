@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';
-import {mkdirSync,writeFileSync,readdirSync,readFileSync} from 'node:fs';
+import {mkdirSync,writeFileSync,renameSync,readdirSync,readFileSync} from 'node:fs';
 import {pbkdf2,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
@@ -21,10 +21,14 @@ function reset(previous) {
   provision(next, matching);
   return next;
 }
+function organizerAccounts(snapshot) {
+  return Object.values(snapshot.users).filter(user=>user.role!=='player')
+    .map(({id,role,name,password})=>({id,role,name,password}));
+}
 function organizerFile(next) {
-  writeFileSync(new URL('organizer.json', dir), JSON.stringify(
-    Object.values(next.users).filter(u=>u.role!=='player')
-      .map(({id,role,name,password}) => ({id,role,name,password})), null, 2), {mode:0o600});
+  const pending=new URL('organizer.json.tmp',dir);
+  writeFileSync(pending, JSON.stringify(organizerAccounts(next),null,2), {mode:0o600});
+  renameSync(pending,new URL('organizer.json',dir));
 }
 const storage = process.env.BPT_STORAGE === 'sqlite' ? sqliteStorage : (await import('./storage.mjs')).storage;
 const db = await storage(dir,reset);
@@ -66,7 +70,12 @@ async function commit(next,archive=false,id,result) {
   const files=extractAttachments(next);
   const snapshot = JSON.stringify(next);
   if (!archive && snapshot === row.snapshot) return;
+  const organizerChanged=JSON.stringify(organizerAccounts(next))!==JSON.stringify(organizerAccounts(current));
   await db.commit(row.revision,snapshot,archive,id,result,files);
+  if(organizerChanged){
+    try{organizerFile(next);}
+    catch(error){console.error('Не удалось обновить organizer.json',error.code);}
+  }
   row = {snapshot,revision:row.revision+1};
   if (archive || Object.keys(current.users).some(key=>!Object.hasOwn(next.users,key))) {
     baseline = row.revision;
@@ -408,7 +417,6 @@ async function handle(req,res,url,path,post,input) {
         }
       } else removePlayerAccounts(next);
       await commit(next,true);
-      if(full)organizerFile(next);
       for(const [key,entry] of sessions){
         if(!Object.hasOwn(next.users,entry.id))sessions.delete(key);
         else if(entry.target&&!Object.hasOwn(next.users,entry.target))entry.target=null;

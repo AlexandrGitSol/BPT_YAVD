@@ -105,7 +105,7 @@ test('mayor replies to the author and pays from the municipal budget',()=>{
 
 test('assignment and submission do not pay until a tender operator approves',()=>{
   let db=initial();
-  db.cycles.current=1;db.cycles.running=true;
+  db.cycles.current=1;db.cycles.running=true;db.cycles.endsAt=Date.now()+60000;
   db.tenders.t={id:'t',cycle:1,title:'Проект',status:'open',amount:200,applications:[]};
   db.users.PLAYER1.corpId='c2';
   db.users['C1-P03'].corpId='c2';
@@ -160,7 +160,7 @@ test('purchase, placement and approved patent affect the selected building at se
   const app=Object.values(db.scienceApplications).at(-1);
   db=act(db,'reviewScienceApplication',[app.id,true],{patentCorp:player.corpId,patentBuildingType:b.type,patentBuildingId:b.id,patentBuffPct:'20',patentPoints:'9',patentUntil:'3'},'SCIENCE_ADMIN');
   assert.equal(db.scienceApplications[app.id].status,'approved');
-  db.cycles.current=1;db.cycles.running=true;
+  db.cycles.current=1;db.cycles.running=true;db.cycles.endsAt=Date.now()+60000;
   const before=db.users.PLAYER1.balance;
   db=act(db,'endCycle',[]);
   assert.equal(db.users.PLAYER1.balance-before,Math.round(item.price*db.settings.buildingIncomePct/100*1.2));
@@ -212,4 +212,27 @@ test('direct transfer ceiling does not apply to a media order',()=>{
   db.settings.mediaPrices.news=16000;
   db=act(db,'submitMediaRequest',[],{mediaTitle:'Публикация',mediaText:'Текст',mediaType:'news'},'PLAYER1');
   assert.equal(db.users.PLAYER1.balance,54000);
+});
+
+test('expired cycles reject applications even before the timer settles',()=>{
+  const db=initial();
+  Object.assign(db.cycles,{running:true,current:1,endsAt:Date.now()-1});
+  db.tenders.t={id:'t',cycle:1,status:'open',applicants:[]};
+  const next=act(db,'applyTender',['t'],{},'PLAYER1');
+  assert.equal(next.tenders.t.applicants.length,0);
+});
+
+test('deleting one borrower archives the outstanding loan and clears delegation',()=>{
+  const db=initial();
+  const corp=db.corporations[db.users.PLAYER1.corpId];
+  corp.budgetDelegate='PLAYER1';
+  db.loans.loan={id:'loan',userId:'PLAYER1',status:'active',remaining:125};
+  const instance=game(JSON.stringify(db),{name:'deleteUser',args:['PLAYER1'],userId:'ADMIN',fields:{},view:{},
+    answer:{message:'Удалить пользователя PLAYER1?',value:true}});
+  instance.run();
+  const next=instance.snapshot();
+  assert.equal(next.users.PLAYER1,undefined);
+  assert.equal(next.loans.loan.status,'archived');
+  assert.equal(next.loans.loan.archivedBalance,125);
+  assert.equal(next.corporations[corp.id].budgetDelegate,null);
 });

@@ -2365,7 +2365,12 @@ function deleteUser(id){
   if (id === state.user.id) return toast('Ошибка','Нельзя удалить себя','danger');
   if (!confirm('Удалить пользователя ' + id + '?')) return;
   const u = DB.users[id];
-  if (u && u.corpId && DB.corporations[u.corpId]) DB.corporations[u.corpId].members = DB.corporations[u.corpId].members.filter(m => m !== id);
+  if(!u)return;
+  for(const loan of Object.values(DB.loans))if(loan.userId===id)archivePlayerLoan(loan,u);
+  for(const corp of Object.values(DB.corporations)){
+    corp.members=corp.members.filter(member=>member!==id);
+    if(corp.budgetDelegate===id)corp.budgetDelegate=null;
+  }
   delete DB.users[id]; save(); renderApp();
 }
 
@@ -2515,7 +2520,7 @@ function pageTenders(){
 }
 function applyTender(id){
   const t=DB.tenders[id],u=state.user;
-  if(!requireRole('player','finance')||!t||t.duplicateOf||t.status!=='open'||!DB.cycles.running||Number(t.cycle)!==DB.cycles.current||!Object.hasOwn(DB.corporations,u.corpId))return;
+  if(!requireRole('player','finance')||!t||t.duplicateOf||t.status!=='open'||!DB.cycles.running||Date.now()>=DB.cycles.endsAt||Number(t.cycle)!==DB.cycles.current||!Object.hasOwn(DB.corporations,u.corpId))return;
   if(tenderApplicantCorporations(t).includes(u.corpId))return;
   t.applicants??=[];
   t.applicants.push({playerId:u.id,corpId:u.corpId});
@@ -2733,7 +2738,7 @@ function takeJob(templateId){
   const u=state.user,template=DB.jobs[templateId];
   if(!template||!template.isTemplate) return toast('Задание недоступно','Не найдено задание из списка вашего уровня','warning');
   const level=u.level||'junior';
-  if(!DB.cycles.running) return toast('Цикл не запущен','Выбирать задания можно после запуска цикла','warning');
+  if(!DB.cycles.running || Date.now()>=DB.cycles.endsAt) return toast('Цикл не запущен','Выбирать задания можно после запуска цикла','warning');
   if(template.profession!==u.profession||template.level!==level) return toast('Недоступно','Можно выбирать задания только своей профессии и текущего уровня','danger');
   if(Object.values(DB.jobs).some(j=>j.templateId===templateId&&j.takenBy===u.id&&['taken','submitted','done'].includes(j.status)))return toast('Задание уже выбрано','Выберите другое задание','warning');
   const already=Object.values(DB.jobs).some(j=>j.isCareerCycleTask&&j.takenBy===u.id&&Number(j.cycle)===Number(DB.cycles.current));

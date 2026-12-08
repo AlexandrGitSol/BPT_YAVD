@@ -1,4 +1,5 @@
 let gameRevision = 0;
+let renderedRevision = 0;
 let working = false;
 let updatePending = false;
 let polling = false;
@@ -58,6 +59,10 @@ async function gameTask(task, {login = false} = {}) {
   } catch (error) {
     if (error.result?.state) {
       applyGame(error.result.state);
+      if(error.status===409 && confirm('Данные изменились. Обновить экран? Несохранённые поля будут очищены.')){
+        closeModal();
+        renderOnline();
+      }
       updateTimerDisplay();
     }
     if (!login && error.status === 401) leaveGame();
@@ -76,6 +81,7 @@ function leaveGame() {
   state.page = 'dashboard';
   state.impersonation = null;
   gameRevision = 0;
+  renderedRevision = 0;
   updatePending = false;
   document.getElementById('snakeLauncher')?.remove();
   renderLogin();
@@ -137,7 +143,7 @@ function confirmation(name,id,fields,approve) {
 async function sendAction(name,args) {
   return gameTask(async () => {
     const data = {
-      name,args,actor:state.user.id,compact:true,operationId:crypto.getRandomValues(new Uint32Array(4)).join("-"),revision:gameRevision,fields:collectFields(),
+      name,args,actor:state.user.id,compact:true,operationId:crypto.getRandomValues(new Uint32Array(4)).join("-"),revision:renderedRevision,fields:collectFields(),
       view:{activeMap:state.activeMap,mapAction:state.mapAction}
     };
     const invalid = invalidNumber(name,args,data.fields);
@@ -217,6 +223,11 @@ async function pollGame() {
 }
 
 async function connectGame(actions) {
+  const drawApp=renderApp;
+  renderApp=(...args)=>{
+    drawApp(...args);
+    renderedRevision=gameRevision;
+  };
   const dirty = container => document.querySelector(container+' [data-bpt-edited="true"]');
   document.addEventListener('click',event=>{
     const target = event.target.closest('[onclick]');
