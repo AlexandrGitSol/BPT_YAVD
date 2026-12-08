@@ -20,7 +20,7 @@ export async function storage(dir, seed) {
   if (row && !seed) throw Error('В PostgreSQL уже есть партия');
   if (!row) {
     const source = process.env.BPT_SQLITE || fileURLToPath(new URL('game.sqlite', dir));
-    if (process.env.BPT_SQLITE || existsSync(source)) {
+    if (process.env.BPT_SQLITE || (!seed && existsSync(source))) {
       const {DatabaseSync} = await import('node:sqlite');
       const old = new DatabaseSync(source,{readOnly:true});
       try { row = old.prepare('SELECT revision,snapshot FROM game WHERE id=1').get(); }

@@ -4,10 +4,8 @@ import {actions, authorize, navigation, invalidNumber} from './game-actions.mjs'
 const original = readFileSync(new URL('./bpt_platform_exchange_v12.html', import.meta.url), 'utf8');
 const parts = original.match(/^([\s\S]*)<script>([\s\S]*)<\/script>([\s\S]*)$/);
 const engine = parts[2].slice(0, parts[2].lastIndexOf('\nload();'));
-const clientEngine = engine.replace(/<div class="login-hint">[\s\S]*?<\/details>\s*<\/div>/,
-  '<div class="login-hint">Получите ID и пароль у организатора игры.</div>');
 const html = parts[1] + '<script src="/game.js" defer></script>' + parts[3];
-const client = clientEngine + '\n' + invalidNumber.toString() + '\n' + readFileSync(new URL('./online.js', import.meta.url), 'utf8') +
+const client = engine + '\n' + invalidNumber.toString() + '\n' + readFileSync(new URL('./online.js', import.meta.url), 'utf8') +
   '\nconnectGame(' + JSON.stringify(actions) + ');';
 new Script(client);
 const core = new Script(engine.replace("localStorage.setItem(STORAGE_KEY, JSON.stringify(DB));", "") + '\nconst navigation = ' + JSON.stringify(navigation) + ';\n' + authorize.toString() + `
@@ -76,4 +74,8 @@ function game(snapshot, input = {}) {
 }
 
 
+const accountHelpers=new Script('({normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts})');
+const accountsContext=createContext({});
+core.runInContext(accountsContext);
+export const {normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts}=accountHelpers.runInContext(accountsContext);
 export {html,client,game};

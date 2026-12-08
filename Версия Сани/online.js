@@ -103,11 +103,11 @@ function confirmation(name,id,fields,approve) {
     case 'endCycle': return 'Завершить цикл '+DB.cycles.current+' досрочно и провести расчёты?';
     case 'playerBankTransfer': return 'Перевести '+money(value('playerBankAmount'))+' игроку '+label('playerBankRecipient')+'?';
     case 'doPlayerTransfer': return 'Перевести '+money(value('transferAmount'))+' со счёта '+label('fromAccount')+' на '+label('toAccount')+'?';
-    case 'performBankTransfer': return 'Перевести из банка '+money(value('bankTransferAmount'))+' на '+label('bankRecipient')+'?';
+    case 'performBankTransfer': return 'Перевести со счёта '+label('bankSource')+' '+money(value('bankTransferAmount'))+' на '+label('bankRecipient')+'?';
     case 'issueFine': return 'Оштрафовать '+label('fineTarget')+' на '+money(value('fineAmount'))+'? Баланс может стать отрицательным.';
     case 'approveLoan': return approve && 'Выдать кредит '+money(DB.loans[id]?.amount)+' клиенту '+DB.loans[id]?.userId+'?';
     case 'closeLoan': return 'Списать '+money(DB.loans[id]?.remaining)+' со счёта '+DB.loans[id]?.userId+' для погашения кредита?';
-    case 'approveTender': return approve && 'Одобрить тендер и выплатить '+money(DB.tenders[id]?.amount)+' получателю '+DB.tenders[id]?.assignedCorpId+'?';
+    case 'manageTender': return approve && 'Назначить победителя '+label('winner-'+id)+' и выплатить '+money(value('price-'+id))+'?';
     case 'handleOffer': {
       const corp = DB.users[DB.offers[id]?.fromId]?.corpId;
       return approve && corp && corp!==state.user.corpId && 'Принять оффер и перейти в корпорацию «'+DB.corporations[corp]?.name+'»?';
@@ -122,7 +122,7 @@ function confirmation(name,id,fields,approve) {
     case 'buyBuilding':
     case 'buyProduct': {
       const item = (name==='buyBuilding'?DB.shop.buildings:DB.shop.products)[id];
-      return item && 'Купить «'+item.name+'» за '+money(item.price)+'?';
+      return item && (name==='buyBuilding'?'Отправить заявку на покупку «':'Купить «')+item.name+'» за '+money(item.price)+'?';
     }
     case 'buyExchangeListing': return 'Купить здание за '+money(getBuildingListing(id)?.price)+'?';
     case 'rentExchangeListing': return 'Оплатить аренду за весь срок — '+money(getBuildingListing(id)?.price*value('exchangeRentCycles'))+'?';
@@ -180,9 +180,11 @@ async function pollGame() {
         .some(el => el.dataset.bptEdited === 'true');
     const drawerOpen = document.getElementById('mobileDrawer')?.classList.contains('open');
     if (updatePending && !editing && !drawerOpen && (!document.getElementById('modalArea').firstElementChild || isCoordinationOpen())) {
+      const verticalOffset = window.scrollY;
       const mapOffset = document.querySelector('.map-wrapper')?.scrollLeft;
       renderOnline();
       const map = document.querySelector('.map-wrapper');
+      window.scrollTo({top:verticalOffset,behavior:'instant'});
       if (map && mapOffset) map.scrollLeft = mapOffset;
     }
     updateTimerDisplay();
@@ -230,9 +232,9 @@ async function connectGame(actions) {
     field.dataset.bptEdited = String(field.value!==original || field.validity.badInput);
   });
   doLogin = () => gameTask(async () => {
-    const id = document.getElementById('loginId').value;
-    const password = document.getElementById('loginPwd').value.trim();
-    applyGame(await gameRequest('login',{id,password}),true);
+    const name = document.getElementById('loginId').value;
+    const password = document.getElementById('loginPwd').value;
+    applyGame(await gameRequest('login',{name,password}),true);
     renderOnline();
     startCycleWatch();
   },{login:true});
@@ -259,7 +261,7 @@ async function connectGame(actions) {
   };
   executeFullGameReset = () => {
     const phrase = document.getElementById('resetDataPhrase')?.value.trim();
-    if (phrase !== 'УДАЛИТЬ ДАННЫЕ') return toast('Подтверждение не совпадает','Введите фразу «УДАЛИТЬ ДАННЫЕ» без изменений','danger');
+    if (phrase !== 'УДАЛИТЬ ИГРОКОВ') return toast('Подтверждение не совпадает','Введите фразу «УДАЛИТЬ ИГРОКОВ» без изменений','danger');
     return gameTask(async () => {
       applyGame(await gameRequest('reset',{phrase,revision:gameRevision}),true);
       closeModal();
