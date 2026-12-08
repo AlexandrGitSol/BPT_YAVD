@@ -205,7 +205,7 @@ async function connectGame(actions) {
   document.addEventListener('click',event=>{
     const target = event.target.closest('[onclick]');
     if (!target) return;
-    if (working) {
+    if (working && !(target.closest('#modalArea') && document.getElementById('retryLogin'))) {
       event.preventDefault();
       event.stopPropagation();
       return toast('Подождите','Предыдущее действие ещё выполняется','info');
@@ -234,7 +234,12 @@ async function connectGame(actions) {
   doLogin = () => gameTask(async () => {
     const name = document.getElementById('loginId').value;
     const password = document.getElementById('loginPwd').value;
-    applyGame(await gameRequest('login',{name,password}),true);
+    let result=await gameRequest('login',{name,password});
+    if(result.confirmSeparate){
+      if(!await confirmSeparatePlayer())return;
+      result=await gameRequest('login',{name,password,createSeparate:true});
+    }
+    applyGame(result,true);
     renderOnline();
     startCycleWatch();
   },{login:true});

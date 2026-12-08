@@ -5,7 +5,7 @@ import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {actions} from './game-actions.mjs';
 import {storage} from './storage.mjs';
-import {html,client,game,normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts} from './engine.mjs';
+import {html,client,game,normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts,reconcileCycleRecords} from './engine.mjs';
 
 const deriveKey=promisify(pbkdf2);
 const dir = new URL(process.env.BPT_DATA_DIR || './data/', import.meta.url);
@@ -34,6 +34,13 @@ if(!current.users.TENDER_ADMIN||Object.values(current.users).some(u=>u.role==='f
   next.users.TENDER_ADMIN??={id:'TENDER_ADMIN',name:'Игротехник тендеров',role:'tender_admin',password:randomBytes(15).toString('base64url'),balance:0,inventory:{buildings:[],products:[]}};
   await db.commit(row.revision,JSON.stringify(next),false);
   row={revision:row.revision+1,snapshot:JSON.stringify(next)};current=next;
+}
+const reconciled=structuredClone(current);
+reconcileCycleRecords(reconciled);
+const reconciledSnapshot=JSON.stringify(reconciled);
+if(reconciledSnapshot!==JSON.stringify(current)){
+  await db.commit(row.revision,reconciledSnapshot,false);
+  row={revision:row.revision+1,snapshot:reconciledSnapshot};current=reconciled;
 }
 organizerFile(current);
 let baseline = row.revision;
@@ -198,6 +205,7 @@ async function handle(req,res,url,path,post,input) {
         if(attempts.size<10000||attempt)attempts.set(key,{count:(attempt?.count||0)+1,since:attempt?.since||Date.now()});
         if(legacy)return send(res,401,{error:'Неверные данные входа'});
         if(!name.includes(' '))return send(res,400,{error:'Для регистрации введите имя и фамилию через пробел'});
+        if(candidates.length&&input.createSeparate!==true)return send(res,200,{confirmSeparate:true});
         const next=structuredClone(current),salt=randomBytes(16).toString('hex');
         const digest=(await deriveKey(password,salt,120000,32,'sha256')).toString('hex');
         user=createRegisteredPlayer(next,name,{salt,digest});

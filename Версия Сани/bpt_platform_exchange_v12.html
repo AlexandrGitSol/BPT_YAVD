@@ -910,7 +910,7 @@ const LEVEL_RU = {junior:'Младший',middle:'Средний',senior:'Ста
 const LEVEL_ACC_RU = {junior:'младшего',middle:'среднего',senior:'старшего'};
 const SIZE_RU = {large:'Крупный',medium:'Средний',small:'Малый'};
 const STATUS_RU = {
-  cancelled:'Отменён', open:'Открыт', done:'Завершён', pending:'На рассмотрении', approved:'Одобрен',
+  archived:'Закрыт при удалении игрока', cancelled:'Отменён', open:'Открыт', done:'Завершён', pending:'На рассмотрении', approved:'Одобрен',
   rejected:'Отклонён', paid:'Возвращён', passed:'Пройдено', failed:'Не пройдено',
   active:'Активен', available:'Доступно', taken:'В работе', submitted:'Сдан на проверку',
   accepted:'Принят', in_progress:'В работе', closed_pending:'На проверке',
@@ -1007,17 +1007,7 @@ function migrate(){
     }
   }
   ensureCityMaps250();
-    if (!DB.tenders || Object.keys(DB.tenders).length === 0){
-    DB.tenders = {};
-    DB.seq.tend = 1;
-    for (let cyc = 1; cyc <= 3; cyc++){
-      const startIdx = (cyc-1)*10;
-      TENDERS_POOL.slice(startIdx, startIdx + 10).forEach(tpl => {
-        const id = 't' + (DB.seq.tend++);
-        DB.tenders[id] = {id, poolId: tpl.n, title: tpl.title, task: tpl.task, category: tpl.cat, amount: tpl.budget, cycle: cyc, status: 'open', applications: [], assignedCorpId: null, winnerCorpId: null, createdAt: Date.now()};
-      });
-    }
-  }
+  reconcileCycleRecords(DB);
   Object.values(DB.projects||{}).forEach(p=>{ if(!Array.isArray(p.stages)) p.stages=[]; if(p.investmentBalance===undefined) p.investmentBalance=0; });
   Object.values(DB.users||{}).forEach(u=>(u.inventory?.buildings||[]).forEach(b=>{ if(!DB.buildings[b.id]) DB.buildings[b.id]=b; }));
   (DB.mapTiles||[]).forEach(tile=>{if(tile.buildingId){const b=DB.buildings?.[tile.buildingId]||findBuildingById(tile.buildingId);if(b&&b.placedAtCycle===undefined)b.placedAtCycle=Number(DB.cycles.current)||0;}});
@@ -1154,14 +1144,6 @@ function seed(){
 
   DB.tenders = {};
   DB.seq.tend = 1;
-  for (let cyc = 1; cyc <= 3; cyc++){
-    const startIdx = (cyc-1)*10;
-    TENDERS_POOL.slice(startIdx, startIdx + 10).forEach(tpl => {
-      const id = 't' + (DB.seq.tend++);
-      DB.tenders[id] = {id, poolId: tpl.n, title: tpl.title, task: tpl.task, category: tpl.cat, amount: tpl.budget, cycle: cyc, status: 'open', applications: [], assignedCorpId: null, winnerCorpId: null, createdAt: Date.now()};
-    });
-  }
-
   ensureServiceAdminAccounts();
   DB.notifications.push({id:Date.now(),title:'БПТ',text:'Регистрация игроков открыта.',type:'success',ts:Date.now()});
   save();
@@ -1250,7 +1232,7 @@ function corporationCapital(id){
   return sum(getAllBuildings().filter(b=>!b.cityOwned&&buildingCorporation(b)===id),b=>b.price)
     +sum(Object.values(DB.projects).filter(p=>p.corpId===id&&p.status==='completed'),p=>p.points)
     +sum(Object.values(DB.patents).filter(p=>p.corpId===id&&validPatent(p)),p=>p.points)
-    -sum(Object.values(DB.loans).filter(l=>l.status==='active'&&(l.corpId||DB.users[l.userId]?.corpId||l.userId)===id),l=>l.remaining);
+    -sum(Object.values(DB.loans).filter(l=>l.status==='active'&&(l.corpId===undefined?(DB.users[l.userId]?.corpId||l.userId):l.corpId)===id),l=>l.remaining);
 }
 function buildingIncome(b){
   if (!b || b.cityOwned) return {base:0,buff:0,total:0,decayMultiplier:0};
@@ -1319,13 +1301,58 @@ function createRegisteredPlayer(db,name,password){
   db.users[id]=u;if(c)c.members.push(id);
   return u;
 }
+function archivePlayerLoan(loan,user){
+  loan.borrowerName=loan.borrowerName||user?.name||loan.userId;
+  if(loan.corpId===undefined)loan.corpId=user?.corpId||null;
+  if(['active','pending'].includes(loan.status)){
+    loan.status='archived';loan.archivedAt=Date.now();loan.archivedBalance=loan.remaining;
+  }
+}
+function reconcileCycleRecords(db){
+  for(const loan of Object.values(db.loans||{})){
+    const user=db.users[loan.userId];
+    if(!user)archivePlayerLoan(loan,null);
+    else if(loan.status!=='pending'&&loan.corpId===undefined)loan.corpId=user.corpId||null;
+  }
+  // Keep the original cards and receipts for audit. Only the canonical card can be awarded.
+  const groups=new Map();
+  for(const t of Object.values(db.tenders||{})){
+    if(t.poolId==null||t.duplicateOf)continue;
+    const key=t.cycle+'-'+t.poolId;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(t);
+  }
+  for(const group of groups.values()){
+    if(group.length<2)continue;
+    const canonical=group.find(t=>t.status==='done')||group[0];
+    for(const t of group){
+      if(t===canonical)continue;
+      canonical.applications=[...new Set([...(canonical.applications||[]),...(t.applications||[])])];
+      canonical.applicants??=[];
+      for(const a of t.applicants||[])if(!canonical.applicants.some(x=>x.playerId===a.playerId))canonical.applicants.push(a);
+      t.duplicateOf=canonical.id;
+    }
+  }
+}
 function removePlayerAccounts(db){
   const ids=new Set(Object.values(db.users).filter(u=>u.role==='player').map(u=>u.id));
+  for(const loan of Object.values(db.loans||{}))if(ids.has(loan.userId))archivePlayerLoan(loan,db.users[loan.userId]);
   for(const id of ids)delete db.users[id];
   for(const c of Object.values(db.corporations)){
     c.members=c.members.filter(id=>!ids.has(id));
     if(ids.has(c.budgetDelegate))c.budgetDelegate=null;
   }
+}
+function confirmSeparatePlayer(){
+  return new Promise(resolve=>{
+    openModal('Имя уже используется', '<p>Для этого имени указан другой пароль. Повторите ввод, чтобы открыть прежний профиль, или создайте отдельного игрока.</p><div class="form-row"><button id="retryLogin" class="btn btn-primary">Повторить ввод пароля</button><button id="separatePlayer" class="btn btn-outline">Создать отдельного игрока</button></div>');
+    const modal=document.querySelector('#modalArea .modal-backdrop');
+    const finish=create=>{closeModal();if(!create)document.getElementById('loginPwd')?.focus();resolve(create);};
+    modal.onclick=e=>{if(e.target===modal)finish(false);};
+    modal.querySelector('.modal-close').onclick=()=>finish(false);
+    document.getElementById('retryLogin').onclick=()=>finish(false);
+    document.getElementById('separatePlayer').onclick=()=>finish(true);
+  });
 }
 function renderLogin(){
   document.getElementById('root').innerHTML=`<div class="login-wrap"><div class="login-card"><h1>Вход в БПТ</h1>
@@ -1347,12 +1374,14 @@ async function doLogin(){
   const button=document.querySelector('.login-card button');if(button.disabled)return;button.disabled=true;
   let u;
   try{
-    for(const candidate of matchingAccounts(DB.users,name)){
+    const candidates=matchingAccounts(DB.users,name);
+    for(const candidate of candidates){
       const stored=candidate.password;
       if(typeof stored==='object'&&stored?await credentialDigest(pwd,stored.salt)===stored.digest:stored===pwd){u=candidate;break;}
     }
     if(!u){
       if(!name.includes(' '))return toast('Регистрация','Введите имя и фамилию через пробел','warning');
+      if(candidates.length&&!await confirmSeparatePlayer())return;
       const salt=crypto.randomUUID();
       u=createRegisteredPlayer(DB,name,{salt,digest:await credentialDigest(pwd,salt)});save();
     }
@@ -2064,7 +2093,7 @@ function renderCyclesContent(){
     </div>
     <h3>📋 Тендеры текущего цикла</h3>
     <div class="table-wrap"><table><thead><tr><th>Название</th><th>Сумма</th><th>Статус</th></tr></thead><tbody>
-      ${Object.values(DB.tenders).filter(t=>t.cycle===c.current).map(t=>`<tr><td>${esc(t.title)}</td><td>${money(t.amount)}</td><td><span class="badge badge-${t.status==='open'?'open':t.status==='done'?'done':'pending'}">${esc(STATUS_RU[t.status] || t.status)}</span></td></tr>`).join('') || '<tr><td colspan="3" class="empty">Нет тендеров</td></tr>'}
+      ${Object.values(DB.tenders).filter(t=>!t.duplicateOf&&t.cycle===c.current).map(t=>`<tr><td>${esc(t.title)}</td><td>${money(t.amount)}</td><td><span class="badge badge-${t.status==='open'?'open':t.status==='done'?'done':'pending'}">${esc(STATUS_RU[t.status] || t.status)}</span></td></tr>`).join('') || '<tr><td colspan="3" class="empty">Нет тендеров</td></tr>'}
     </tbody></table></div>`;
 }
 function renderResetContent(){
@@ -2097,13 +2126,15 @@ function startCycle(){
   if(c.running||c.current>=c.total)return toast('Цикл не запущен','Лимит циклов достигнут или текущий цикл ещё идёт','warning');
   c.current++; c.running = true; c.endsAt = Date.now() + c.durationSec*1000;
   const startIdx = (c.current - 1) * 10;
-  TENDERS_POOL.slice(startIdx, startIdx + 10).forEach(tpl => {
+  const pool=TENDERS_POOL.slice(startIdx,startIdx+10);
+  pool.forEach(tpl => {
+    if(Object.values(DB.tenders).some(t=>Number(t.cycle)===c.current&&String(t.poolId)===String(tpl.n)))return;
     const id = 't' + (DB.seq.tend++);
     DB.tenders[id] = {id, poolId: tpl.n, title: tpl.title, task: tpl.task, category: tpl.cat, amount: tpl.budget, cycle: c.current, status: 'open', applications: [], assignedCorpId: null, winnerCorpId: null, createdAt: Date.now()};
   });
   // Начисления инвесторам и пополнение инвестфонда происходят сразу при старте цикла.
   payoutInvestorsForCycle(c.current);
-  save(); addNotification('Цикл '+c.current+' запущен','Выдано 10 тендеров.','success');
+  save(); addNotification('Цикл '+c.current+' запущен',`Тендеров в цикле: ${pool.length}.`,'success');
   startCycleWatch(); renderApp();
 }
 function endCycle(automatic=false){
@@ -2402,7 +2433,7 @@ function reviewCityProject(id,approve){
 }
 function pageTenders(){
   const manage=hasRole('tender_admin','superadmin');
-  const tenders=Object.values(DB.tenders).sort((a,b)=>b.cycle-a.cycle);
+  const tenders=Object.values(DB.tenders).filter(t=>!t.duplicateOf&&Number(t.cycle||0)<=DB.cycles.current).sort((a,b)=>b.cycle-a.cycle);
   return '<div class="card"><h2>'+(manage?'Заявки на тендеры':'Тендеры')+'</h2>'+tenders.map(t=>{
     const applicants=t.applicants||[];
     const legacy=t.applications||[];
@@ -2416,20 +2447,20 @@ function pageTenders(){
           <button onclick="manageTender('${t.id}',false)">Сохранить цену</button>
           <select id="winner-${t.id}"><option value="">Выберите корпорацию</option>${Object.values(DB.corporations).map(c=>`<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.id)})</option>`).join('')}</select>
           <button onclick="manageTender('${t.id}',true)">Назначить и выплатить</button>`:
-        applied?'Заявка подана':`<button onclick="applyTender('${t.id}')">Подать заявку</button>`}
+        applied?'Заявка подана':!DB.cycles.running||Number(t.cycle)!==DB.cycles.current?'Приём заявок закрыт':`<button onclick="applyTender('${t.id}')">Подать заявку</button>`}
       </article>`;
   }).join('')+'</div>';
 }
 function applyTender(id){
   const t=DB.tenders[id],u=state.user;
-  if(!requireRole('player','finance')||!t||t.status==='done'||!u.corpId)return;
+  if(!requireRole('player','finance')||!t||t.duplicateOf||!DB.cycles.running||Number(t.cycle)!==DB.cycles.current||t.status==='done'||!u.corpId)return;
   t.applicants??=[];
   if(!t.applicants.some(a=>a.playerId===u.id))t.applicants.push({playerId:u.id,corpId:u.corpId});
   save();renderApp();
 }
 function manageTender(id,award){
   if(!requireRole('tender_admin','superadmin'))return;
-  const t=DB.tenders[id]; if(!t||t.status==='done')return;
+  const t=DB.tenders[id]; if(!t||t.duplicateOf||Number(t.cycle||0)>DB.cycles.current||t.status==='done')return;
   const price=Number(document.getElementById('price-'+id).value);
   if(!Number.isSafeInteger(Math.round(price*100))||price<=0||Math.abs(price*100-Math.round(price*100))>1e-6)return toast('Ошибка','Проверьте цену','danger');
   if(award){
@@ -2584,9 +2615,10 @@ function renderCareerJobs(u, myJobs){
         ${j.status==='taken' ? `<button class="btn btn-primary btn-sm" onclick="openJobSubmission('${j.id}')">Отчитаться</button>` : ''}
       </div>${j.status==='done'&&j.paidAt?`<div style="width:100%;margin-top:8px;font-size:12px;color:var(--success);">Выплата зачислена: ${money(j.reward)}</div>`:''}${j.lastReviewComment?`<div style="width:100%;margin-top:8px;font-size:12px;color:var(--warning);">Комментарий КЦ: ${esc(j.lastReviewComment)}</div>`:''}</div>`).join('') : '<div class="empty">Вы ещё не выбирали задания</div>'}`;
 }
+function currentTaskReward(template){return Number(DB.settings.careerRewards?.[template.level]??template.reward);}
 function renderJobsForLevel(u){
   if (!u.profession) return '<div class="info-banner">У вас не указана профессия. Обратитесь к администратору.</div>';
-  if (!DB.cycles.current) return '<div class="info-banner">Задания откроются после запуска первого цикла.</div>';
+  if (!DB.cycles.running) return '<div class="info-banner">Новые задания доступны только во время активного цикла.</div>';
   const level=u.level||'junior';
   const completed=Number(u.careerProgress?.[level]||0);
   const already=Object.values(DB.jobs).find(j=>j.isCareerCycleTask&&j.takenBy===u.id&&Number(j.cycle)===Number(DB.cycles.current));
@@ -2596,20 +2628,20 @@ function renderJobsForLevel(u){
   if(already) return progress+`<div class="info-banner">В цикле ${DB.cycles.current} вы уже выбрали задание «${esc(already.title)}». Завершите его и дождитесь проверки; второе задание в этом цикле выбрать нельзя.</div>`;
   if(!templates.length) return progress+'<div class="empty">Для вашей профессии нет заданий этого уровня</div>';
   return progress+templates.map(j=>`<div class="list-item"><div><b>${esc(j.title)}</b><div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(j.description)}</div>${j.professionBonus?`<div class="info-banner" style="margin-top:8px;margin-bottom:0;padding:9px 12px;font-size:12px;"><b>Возможный бонус профессии:</b> ${esc(j.professionBonus)}</div>`:''}<div style="font-size:11px;color:var(--muted);margin-top:4px;">${LEVEL_RU[j.level]} · Задание ${j.templateIndex} из ${CAREER_LEVEL_LIMITS[level]}</div></div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><b style="color:var(--crimson);">${money(j.reward)}</b><button class="btn btn-secondary btn-sm" onclick="takeJob('${j.id}')">Выбрать задание</button></div></div>`).join('');
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><b style="color:var(--crimson);">${money(currentTaskReward(j))}</b><button class="btn btn-secondary btn-sm" onclick="takeJob('${j.id}')">Выбрать задание</button></div></div>`).join('');
 }
 function takeJob(templateId){
   if(!requireRole('player','finance')) return;
   const u=state.user,template=DB.jobs[templateId];
   if(!template||!template.isTemplate) return toast('Задание недоступно','Не найдено задание из списка вашего уровня','warning');
   const level=u.level||'junior';
-  if(!DB.cycles.current) return toast('Цикл не запущен','Выбирать задания можно после запуска цикла','warning');
+  if(!DB.cycles.running) return toast('Цикл не запущен','Выбирать задания можно после запуска цикла','warning');
   if(template.profession!==u.profession||template.level!==level) return toast('Недоступно','Можно выбирать задания только своей профессии и текущего уровня','danger');
   if(Object.values(DB.jobs).some(j=>j.templateId===templateId&&j.takenBy===u.id&&['taken','submitted','done'].includes(j.status)))return toast('Задание уже выбрано','Выберите другое задание','warning');
   const already=Object.values(DB.jobs).some(j=>j.isCareerCycleTask&&j.takenBy===u.id&&Number(j.cycle)===Number(DB.cycles.current));
   if(already) return toast('Лимит цикла','В этом цикле вы уже выбрали одно задание','warning');
   let id; do{id='careerjob_'+(DB.seq.job++)+'_'+u.id+'_'+DB.cycles.current;}while(DB.jobs[id]);
-  DB.jobs[id]={id,isCareerCycleTask:true,templateId:template.id,profession:template.profession,level:template.level,title:template.title,description:template.description,reviewGuide:template.reviewGuide||'',professionBonus:template.professionBonus||'',reward:Number(template.reward)||0,status:'taken',takenBy:u.id,cycle:DB.cycles.current,takenAt:Date.now(),answerText:''};
+  DB.jobs[id]={id,isCareerCycleTask:true,templateId:template.id,profession:template.profession,level:template.level,title:template.title,description:template.description,reviewGuide:template.reviewGuide||'',professionBonus:template.professionBonus||'',reward:currentTaskReward(template),status:'taken',takenBy:u.id,cycle:DB.cycles.current,takenAt:Date.now(),answerText:''};
   u.careerProgress=u.careerProgress||{junior:0,middle:0,senior:0,lastTaskCycle:0};
   u.careerProgress.lastTaskCycle=DB.cycles.current;
   save(); toast('Задание выбрано','В этом цикле доступно только одно задание. После выполнения отправьте текстовый отчёт.','success'); renderApp();
@@ -3082,7 +3114,7 @@ function pageBankLoans(){
     ${items.length ? items.map(l => {
       const u = DB.users[l.userId];
       return `<div class="loan-item bank-loan"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;"><div>
-        <b>${esc(u?.name||l.userId)}</b> — ${money(l.amount)} на ${l.term} цикл(ов)
+        <b>${esc(u?.name||l.borrowerName||l.userId)}</b> — ${money(l.amount)} на ${l.term} цикл(ов)
         <div style="font-size:12px;color:var(--muted);margin-top:4px;">Цель: ${esc(l.purpose)}</div>
         <div style="font-size:12px;color:var(--muted);">Ставка за цикл: ${l.rate}% · Начислено процентов: ${money(l.interest??(l.total-l.amount))} · К возврату: ${money(l.total||l.amount)} · Осталось: ${money(l.remaining)}</div>
       </div><span class="badge badge-${l.status==='active'?'done':l.status==='pending'?'pending':l.status==='rejected'?'danger':'info'}">${STATUS_RU[l.status]||l.status}</span></div>
@@ -3098,6 +3130,7 @@ function approveLoan(id, ok){
   if (ok){
     if (!transfer('s_bank', l.userId, l.amount, 'loan', 'Выдача кредита #'+id)) return toast('Ошибка','В банке недостаточно средств','danger');
     DB.transactions[0].loanId=id;
+    l.corpId=DB.users[l.userId]?.corpId||null;l.borrowerName=DB.users[l.userId]?.name||l.userId;
     l.status = 'active'; l.approvedAt = Date.now(); l.approvedCycle = DB.cycles.current;
     addNotification('Кредит одобрен', `${DB.users[l.userId]?.name} получил кредит ${money(l.amount)}`, 'success');
   } else {
@@ -3545,13 +3578,13 @@ function approveJob(id, ok){
   if(ok){
     if(!owner) return toast('Ошибка','Аккаунт игрока не найден','danger');
     if(!j.answerText||j.answerText.trim().length<30) return toast('Нельзя подтвердить','В заявке нет полноценного текстового ответа','danger');
-    const reward=Number(j.reward)||0;
-    if(reward<=0) return toast('Ошибка','У задания некорректная сумма награды','danger');
+    const reward=Number(j.reward);
+    if(!Number.isFinite(reward)||reward<0) return toast('Ошибка','У задания некорректная сумма награды','danger');
     if(!DB.services[CAREER_SERVICE_ID]) return toast('Ошибка','Не найден счёт Карьерного центра','danger');
-    if(!transfer(CAREER_SERVICE_ID,j.takenBy,reward,'career_job_reward','Награда за подтверждённое задание: '+j.title)){
+    if(reward>0&&!transfer(CAREER_SERVICE_ID,j.takenBy,reward,'career_job_reward','Награда за подтверждённое задание: '+j.title)){
       return toast('Недостаточно средств',`На счёте Карьерного центра недостаточно средств для выплаты ${money(reward)}. Пополните счёт и повторите подтверждение.`,'danger');
     }
-    j.status='done'; j.paidAt=Date.now(); j.paymentTxId=DB.transactions[0]?.id||null; j.reviewedAt=Date.now(); j.reviewedBy=state.user.id; j.reviewComment=comment;
+    j.status='done'; j.paidAt=Date.now(); j.paymentTxId=reward>0?DB.transactions[0]?.id:null; j.reviewedAt=Date.now(); j.reviewedBy=state.user.id; j.reviewComment=comment;
     if(j.isCareerCycleTask&&!j.progressCredited){
       owner.careerProgress=owner.careerProgress||{junior:0,middle:0,senior:0,lastTaskCycle:0};
       const taskLevel=j.level||'junior';
@@ -4073,7 +4106,7 @@ function saveSettings(){
   Object.assign(DB.settings,updates);
   DB.cycles.total=Math.floor(total);DB.cycles.durationSec=Math.floor(minutes*60);
   DB.settings.careerRewards=rewards;
-  if(DB.cycles.running)DB.cycles.endsAt=Date.now()+DB.cycles.durationSec*1000;
+  // The configured duration applies when the next cycle starts.
   save();toast('Готово','Параметры экономики и игрового цикла сохранены','success');renderApp();
 }
 

@@ -74,8 +74,8 @@ function game(snapshot, input = {}) {
 }
 
 
-const accountHelpers=new Script('({normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts})');
+const accountHelpers=new Script('({normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts,reconcileCycleRecords})');
 const accountsContext=createContext({});
 core.runInContext(accountsContext);
-export const {normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts}=accountHelpers.runInContext(accountsContext);
+export const {normalizeLoginName,matchingAccounts,createRegisteredPlayer,removePlayerAccounts,reconcileCycleRecords}=accountHelpers.runInContext(accountsContext);
 export {html,client,game};

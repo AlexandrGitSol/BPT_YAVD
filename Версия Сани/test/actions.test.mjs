@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {game,createRegisteredPlayer,removePlayerAccounts,matchingAccounts} from '../engine.mjs';
+import {game,createRegisteredPlayer,removePlayerAccounts,matchingAccounts,reconcileCycleRecords} from '../engine.mjs';
 import {invalidNumber} from '../game-actions.mjs';
 
 function initial() {
@@ -14,6 +14,31 @@ function initial() {
   }
   return structuredClone(db);
 }
+
+test('opening a cycle releases its tenders once, including in an older party',()=>{
+  const db=initial();
+  assert.equal(Object.keys(db.tenders).length,0);
+  const started=act(db,'startCycle',[]);
+  assert.equal(Object.keys(started.tenders).length,10);
+  db.tenders=structuredClone(started.tenders);
+  assert.equal(Object.keys(act(db,'startCycle',[]).tenders).length,10);
+});
+
+test('legacy tender applications survive reconciliation and reset archives unpaid loans',()=>{
+  const db=initial();
+  db.tenders={
+    a:{id:'a',cycle:1,poolId:1,status:'open',applicants:[{playerId:'PLAYER1'}]},
+    b:{id:'b',cycle:1,poolId:1,status:'done'}
+  };
+  db.loans.loan={userId:'PLAYER1',remaining:125,status:'active'};
+  reconcileCycleRecords(db);
+  reconcileCycleRecords(db);
+  assert.equal(db.tenders.a.duplicateOf,'b');
+  assert.equal(db.tenders.b.applicants.length,1);
+  removePlayerAccounts(db);
+  assert.equal(db.loans.loan.status,'archived');
+  assert.equal(db.loans.loan.archivedBalance,125);
+});
 
 function act(db,name,args,values={},userId='ADMIN',view={}) {
   const fields = Object.fromEntries(Object.entries(values).map(([key,value])=>[key,{value,checked:false}]));
@@ -79,7 +104,8 @@ test('mayor replies to the author and pays from the municipal budget',()=>{
 
 test('two players apply before the tender operator updates price and awards once',()=>{
   let db=initial();
-  db.tenders.t={id:'t',title:'Проект',status:'open',amount:200,applications:[]};
+  db.cycles.current=1;db.cycles.running=true;
+  db.tenders.t={id:'t',cycle:1,title:'Проект',status:'open',amount:200,applications:[]};
   for(const id of ['PLAYER1','C1-P03','PLAYER1'])db=act(db,'applyTender',['t'],{},id);
   assert.equal(db.tenders.t.applicants.length,2);
   db=act(db,'manageTender',['t',false],{'price-t':'450'},'TENDER_ADMIN');
